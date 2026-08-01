@@ -1,38 +1,55 @@
+# RFC [0000]: [Feature or Project Name]
+
+- **Start Date:** [YYYY-MM-DD]
+- **Author(s):** TBD
+- **Status:** [Draft / Under Review / Approved / Rejected]
+- **Tracking Issue / PR:** [Link to GitHub PR or Issue]
+
 ---
-title: 'RFC YYYY-MM-DD-<slug> — <short title>'
-type: rfc
-status: draft # draft | accepted | rejected | superseded
-owners: []
-last-updated: YYYY-MM-DD
-related: []
----
 
-# RFC YYYY-MM-DD-<slug> — <short title>
+## 1. Executive Summary
 
-**Status:** Draft, for discussion
-**Date:** YYYY-MM-DD
+Provide a brief 2-3 sentence overview of what you are proposing. What problem does this solve, and what is the high-level solution?
 
-<!--
-Add your row to the index in docs/rfc/README.md in THIS PR.
-Filename: YYYY-MM-DD-<slug>.md. Keep it tight — an RFC is a proposal, not a spec.
--->
+## 2. Motivation and Goals
 
-## The problem
+Explain the background context of why this change is necessary.
 
-<The tension, question, or decision this RFC addresses. Why now?>
+- **Goals:** What will this proposal successfully achieve?
+- **Non-Goals:** What is explicitly out of scope for this change?
 
-## Proposal
+## 3. Proposed Design
 
-<The direction you're proposing, stated plainly.>
+This is the technical core of the RFC. Explain your implementation strategy in detail.
 
-## Alternatives considered
+- **Architecture Diagram:** Insert layout, flow, or system architecture diagrams.
+- **API/Schema Changes:** Detail new endpoints, database fields, or data structures.
+- **Code Examples:** Provide mock examples of how the new code or interface will look.
 
-<What else was on the table, and why this beats it. Be fair to the alternatives.>
+## 4. Drawbacks and Risks
 
-## How we'll know it's working
+Every design involves trade-offs. Honestly evaluate the downsides.
 
-<Success signals if adopted, and what would make us amend or roll it back.>
+- What is the operational or maintenance cost of this design?
+- Does this introduce security, performance, or scalability vulnerabilities?
+- Will this complicate the existing codebase or system design?
 
-## Open questions
+## 5. Rationale and Alternatives
 
-1. <Unresolved decision the team needs to weigh in on.>
+Why is this specific approach the best choice?
+
+- What alternative solutions did you consider?
+- Why were those alternatives rejected (for example, higher complexity or poor performance)?
+- What happens if we do nothing?
+
+## 6. Compatibility and Migration
+
+Consider how this impacts existing infrastructure and users.
+
+- Does this introduce any breaking changes?
+- What is the rollback plan if the deployment fails?
+- Is a data migration or special deployment sequence required?
+
+## 7. Unresolved Questions
+
+List the parts of the design that are not yet fully figured out. Use this section to prompt feedback from reviewers during the pull request discussion.

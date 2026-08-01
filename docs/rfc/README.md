@@ -4,17 +4,17 @@ This directory contains Request for Comments (RFC) documents for architectural d
 
 ## Index
 
-| Date | Title | Status | Description |
-|------|-------|--------|-------------|
-| 2026-07-28 | [Monorepo Structure](./2026-07-28-monorepo-structure.md) | draft | Initial monorepo structure for llm-mesh-gateway, llm-mesh-sdk, and test-suite |
-| 2026-07-29 | [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) | draft | Rust gateway core with native provider clients and a separate Python SDK |
+| RFC | Start Date | Title | Status | Description |
+|-----|------------|-------|--------|-------------|
+| 0001 | 2026-07-28 | [llm-mesh Monorepo Structure](./2026-07-28-monorepo-structure.md) | Draft | Repository structure for the gateway, Python SDK, and test suite |
+| 0002 | 2026-07-29 | [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) | Draft | Native Rust provider clients and a separate Python SDK |
 
 ## RFC Process
 
 1. **Draft** - Proposal is open for discussion
-2. **Accepted** - Proposal has been approved and should be implemented
-3. **Rejected** - Proposal has been rejected with reasoning documented
-4. **Superseded** - Proposal has been replaced by a newer RFC
+2. **Under Review** - Proposal is being reviewed
+3. **Approved** - Proposal has been accepted for implementation
+4. **Rejected** - Proposal has been rejected with reasoning documented
 
 ## Creating a New RFC
 
