@@ -28,7 +28,7 @@ Several foundational decisions cut across every llm-mesh RFC: the service model,
                          audit, key custody)
 ```
 
-One operator runs one gateway instance, and all of that operator's internal apps are its callers.
+One operator runs one gateway instance (one running deployment of the gateway), and all of that operator's internal apps are its callers.
 
 ### A service, not a library
 
@@ -42,28 +42,28 @@ Multiple client languages are easier this way too: the hard logic lives once in 
 
 ### SDK is sugar; the gateway enforces
 
-Anything that must be enforced or stay consistent across callers lives in the gateway: auth, routing/aliasing, budgets, rate limits, cache, audit, key custody. The SDK is optional client-side convenience (typed models, SSE parsing, clean errors). The gateway never trusts the SDK; a caller can hit it with plain `curl` or the stock OpenAI client.
+Anything that must be enforced or stay consistent across callers lives in the gateway: auth, routing/aliasing, budgets, rate limits, cache, policy (which models a caller is allowed to use), audit, key custody. The SDK is optional client-side convenience (typed models, SSE parsing, clean errors). The gateway validates and enforces every request itself and does not assume the request came from our SDK, since a caller can send a raw HTTP request without it. Policy is configured through an admin interface, which is future work.
 
-### OpenAI-compatible API
+### API format
 
-The gateway's API looks just like OpenAI's: the same request and response format, and the same endpoints. So any client built for OpenAI, including the official OpenAI SDK, works against the gateway by changing one setting (the `base_url`). This is only about the shape of the API. Inside, the gateway uses its own types and can send the request to any provider, so an OpenAI-compatible API does not mean the request goes to OpenAI.
+The gateway uses the OpenAI request and response format. This is a format choice. Internally the gateway uses its own types and can route to any provider, so the format does not mean requests go to OpenAI.
 
 ### Where configuration lives
 
-Three buckets, chosen to keep the caller's request drop-in compatible:
+Configuration lives in three places, by the kind of setting:
 
 - **Gateway config:** anything enforced across many requests or callers (budgets, rate limits, retry policy, the alias table). The caller sends nothing.
-- **Standard OpenAI request fields:** per-call settings OpenAI already defines (`max_tokens`, `temperature`, `stop`, `stream`). The stock client sends these natively.
-- **Request `extra_body`:** per-call settings with no standard field (currently just `fallback`). Kept minimal, since each one chips at drop-in compatibility.
+- **Standard OpenAI request fields:** per-call settings OpenAI already defines (`max_tokens`, `temperature`, `stop`, `stream`). OpenAI's official library sends these natively.
+- **Request `extra_body`:** per-call settings with no standard field (currently just `fallback`). Kept minimal, since each one is a non-standard field callers must handle specially.
 
-This split (operational config in the gateway, extras via `extra_body`) is what LiteLLM and OpenRouter do; it is not invented here.
+This split (operational config in the gateway, extras via `extra_body`) is what LiteLLM and OpenRouter do. It is not invented here.
 
 ### Vocabulary
 
 - **Operator:** the company that runs a gateway instance.
 - **Caller:** an app or service that sends requests to a gateway. Callers live inside an operator.
 - **Provider:** an upstream LLM API (OpenAI, Anthropic, Bedrock, etc.).
-- **Tenant:** an isolated customer within one gateway instance.
+- **Tenant:** an isolated customer within one gateway instance, with budgets, keys, and data kept separate.
 
 Three separate axes:
 - **multi-provider:** routes to several providers. llm-mesh is this by definition.
