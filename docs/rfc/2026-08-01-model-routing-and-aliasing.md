@@ -93,3 +93,7 @@ The alias config is maintained in the gateway, as a config file it loads. Caller
 - A request's `fallback` list serves the next target when the primary fails, for raw and aliased primaries.
 - Repointing an alias is a one-line config edit and shows up in the response.
 - Unknown models are rejected clearly.
+
+## Open questions
+
+- **Alias configuration lifecycle:** In V1, aliases are stored in gateway configuration files and take effect on redeploy. Long term, aliases should move to PostgreSQL and be managed through the admin control plane. This avoids rebuilding and redeploying gateway images for frequent alias-only changes, allowing authorized administrators to update an alias while the gateway remains live.
