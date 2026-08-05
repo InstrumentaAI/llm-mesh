@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 
 use app_state::AppState;
 
+/// Starts the llm-mesh gateway on port 8080.
 #[tokio::main]
 async fn main() {
     let app = routes::router(AppState::default());
