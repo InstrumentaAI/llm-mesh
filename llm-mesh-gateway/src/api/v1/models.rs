@@ -3,13 +3,13 @@ use axum::{http::StatusCode, routing::get, Router};
 use crate::app_state::AppState;
 
 /// Builds the V1 model-discovery route group.
-pub fn router() -> Router<AppState> {
-    Router::new().route("/models", get(list))
+pub(super) fn router() -> Router<AppState> {
+    return Router::new().route("/models", get(list));
 }
 
 /// Lists models and aliases available through the gateway.
 ///
 /// Model-registry integration will replace this placeholder in a later change.
 async fn list() -> StatusCode {
-    StatusCode::NOT_IMPLEMENTED
+    return StatusCode::NOT_IMPLEMENTED;
 }

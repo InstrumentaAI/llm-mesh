@@ -1,12 +1,17 @@
 use axum::{routing::get, Router};
 
-use crate::{api, app_state::AppState, health, readiness};
+use crate::{
+    api::v1::router as v1_router,
+    app_state::AppState,
+    health::health,
+    readiness::ready,
+};
 
 /// Composes the V1 data-plane API and operational endpoints.
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .nest("/v1", api::v1::router())
-        .route("/health", get(health::health))
-        .route("/ready", get(readiness::ready))
-        .with_state(state)
+    return Router::new()
+        .nest("/v1", v1_router())
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+        .with_state(state);
 }

@@ -1,4 +1,7 @@
-use axum::{body::Body, http::{Request, StatusCode}};
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
 use tower::ServiceExt;
 
 #[path = "../src/api/mod.rs"]
@@ -13,11 +16,15 @@ mod readiness;
 mod routes;
 
 use app_state::AppState;
+use routes::router;
 
 /// Verifies that a running gateway reports process liveness.
 #[tokio::test]
 async fn health_returns_ok() {
-    let response = routes::router(AppState).oneshot(Request::get("/health").body(Body::empty()).unwrap()).await.unwrap();
+    let response = router(AppState)
+        .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
 }
@@ -25,7 +32,10 @@ async fn health_returns_ok() {
 /// Verifies that the dependency-free skeleton accepts inference traffic.
 #[tokio::test]
 async fn readiness_returns_ok_without_dependencies() {
-    let response = routes::router(AppState).oneshot(Request::get("/ready").body(Body::empty()).unwrap()).await.unwrap();
+    let response = router(AppState)
+        .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
 }
