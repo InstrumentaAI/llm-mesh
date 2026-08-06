@@ -1,4 +1,4 @@
-use axum::{http::StatusCode, routing::post, Router};
+use axum::{Router, http::StatusCode, routing::post};
 
 use crate::app_state::AppState;
 
