@@ -37,6 +37,57 @@ At startup, the gateway parses the file, validates it, and converts it to one in
 
 Plaintext provider credentials and plaintext client API keys are not configuration values. The configuration may contain a reference to a deployment-provided secret or a one-way verifier such as a client API-key hash. The operator chooses how secrets are delivered to the gateway.
 
+### V1 deployment configuration
+
+The gateway image contains the Rust application only. Deployment-managed configuration is supplied separately and mounted read-only when the gateway starts:
+
+```text
+Gateway container image
+  └─ llm-mesh Rust binary
+
+Deployment configuration
+  ├─ /etc/llm-mesh/gateway.yaml  ← structured gateway-wide settings
+  └─ secret mounts or references  ← provider credentials and other secrets
+```
+
+The external file can describe complex settings for multiple callers without putting those settings in each caller application or in the gateway image. For example:
+
+```yaml
+callers:
+  - id: billing-service
+    api_key_hash: "<one-way verifier>"
+    allowed_models:
+      - openai-small
+      - embedding-small
+    rate_limit:
+      requests_per_minute: 600
+
+  - id: support-service
+    api_key_hash: "<one-way verifier>"
+    allowed_models:
+      - openai-large
+    rate_limit:
+      requests_per_minute: 120
+```
+
+The exact authentication and policy fields will be defined by their own RFCs. This example establishes that caller-specific settings are gateway configuration, not caller-provided request data.
+
+V1 operators manage changes as a configuration release:
+
+```text
+Configuration repository or deployment system
+                |
+                | validate and publish a new configuration version
+                v
+      updated read-only configuration mount
+                |
+                | controlled reload or rolling restart
+                v
+        gateway instances with the new snapshot
+```
+
+The configuration repository and deployment mechanism are operator choices. A Kubernetes deployment might use ConfigMaps and Secrets; a VM deployment might use a protected file installed by its configuration-management system.
+
 ### Architecture Diagram
 
 ```text
