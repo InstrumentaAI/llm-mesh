@@ -137,9 +137,34 @@ This schema is a domain model, not a commitment to one external file format or d
 
 ### Service interfaces and source ownership
 
-Gateway services must depend on interfaces that provide the information they require, rather than on a configuration file, YAML parser, or database client. The implementation behind an interface owns how that information is obtained.
+Gateway services must depend on interfaces that provide the information they require, rather than on a configuration file, YAML parser, or database client. This rule applies to every gateway-wide value that V1 initially loads from `gateway.yaml`. The implementation behind an interface owns how that information is obtained.
 
-For authentication, the boundary is a client-identity provider. Authentication receives client identity records and credential verifiers from this interface, then applies the gateway's authentication rules. It does not read a configuration file or query PostgreSQL itself.
+At the source boundary, a configuration provider owns the current validated `GatewayConfiguration` snapshot:
+
+```rust
+trait GatewayConfigurationProvider {
+    fn current_configuration(&self) -> GatewayConfiguration;
+}
+```
+
+Services consume narrow, domain-specific interfaces rather than the raw YAML document or a broad configuration map:
+
+```text
+Gateway service
+        |
+        +-- ClientIdentityProvider       → client identities and credential verifiers
+        +-- ModelRoutingProvider         → aliases and routing settings
+        +-- ProviderConfigurationProvider → provider definitions and credential references
+        +-- future BudgetPolicyProvider  → budgets and policy settings
+                |
+                v
+      V1: validated snapshot loaded from gateway.yaml
+      Future: validated snapshot distributed by the control plane
+```
+
+The exact relationship between the general configuration provider and each domain provider is an implementation detail. A V1 domain provider may read from one immutable in-memory `GatewayConfiguration` snapshot; a future provider may read from an updated locally cached snapshot. In either case, gateway services do not parse YAML, access configuration files, or query the control-plane database directly.
+
+Authentication is one example. Its boundary is a client-identity provider: authentication receives client identity records and credential verifiers from this interface, then applies the gateway's authentication rules.
 
 ```rust
 trait ClientIdentityProvider {
@@ -165,7 +190,7 @@ ClientIdentityProvider implementation
         +-- Future: validated identity snapshot distributed by the control plane
 ```
 
-This keeps authentication stable when the source evolves. The V1 implementation can serve a static in-memory snapshot created at startup. A future implementation can serve an updated local snapshot populated by control-plane distribution, without changing authentication request handling or the caller's bearer-token format.
+This keeps every gateway service stable when the source evolves. The V1 implementations can serve a static in-memory snapshot created at startup. Future implementations can serve updated local snapshots populated by control-plane distribution, without changing service request handling or caller-facing API formats.
 
 ### Source boundary
 
