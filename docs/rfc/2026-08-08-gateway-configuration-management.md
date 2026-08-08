@@ -46,7 +46,7 @@ Gateway container image
   └─ llm-mesh Rust binary
 
 Deployment configuration
-  ├─ /etc/llm-mesh/gateway.yaml  ← structured gateway-wide settings
+  ├─ /opt/llm-mesh/configs/gateway.yaml  ← structured gateway-wide settings
   └─ secret mounts or references  ← provider credentials and other secrets
 ```
 
@@ -134,6 +134,38 @@ struct GatewayConfiguration {
 - `authentication` will contain client identity records and credential verifiers when the authentication design is implemented.
 
 This schema is a domain model, not a commitment to one external file format or database schema. V1 may represent it in YAML; a future control plane may store it across PostgreSQL tables and map those records to the same gateway model.
+
+### Service interfaces and source ownership
+
+Gateway services must depend on interfaces that provide the information they require, rather than on a configuration file, YAML parser, or database client. The implementation behind an interface owns how that information is obtained.
+
+For authentication, the boundary is a client-identity provider. Authentication receives client identity records and credential verifiers from this interface, then applies the gateway's authentication rules. It does not read a configuration file or query PostgreSQL itself.
+
+```rust
+trait ClientIdentityProvider {
+    fn current_identities(&self) -> ClientIdentitySnapshot;
+}
+
+struct AuthenticationService<P: ClientIdentityProvider> {
+    identity_provider: P,
+}
+```
+
+The names and exact method signatures are illustrative. The required separation is:
+
+```text
+Authentication service
+        |
+        | requests current client identities through ClientIdentityProvider
+        v
+ClientIdentityProvider implementation
+        |
+        +-- V1: validated identity snapshot loaded from gateway.yaml
+        |
+        +-- Future: validated identity snapshot distributed by the control plane
+```
+
+This keeps authentication stable when the source evolves. The V1 implementation can serve a static in-memory snapshot created at startup. A future implementation can serve an updated local snapshot populated by control-plane distribution, without changing authentication request handling or the caller's bearer-token format.
 
 ### Source boundary
 
