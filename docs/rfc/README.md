@@ -8,6 +8,7 @@ This directory contains Request for Comments (RFC) documents for architectural d
 |-----|------------|-------|--------|-------------|
 | 0001 | 2026-07-28 | [llm-mesh Monorepo Structure](./2026-07-28-monorepo-structure.md) | Draft | Repository structure for the gateway, Python SDK, and test suite |
 | 0002 | 2026-07-29 | [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) | Draft | Native Rust provider clients and a separate Python SDK |
+| 0003 | 2026-08-08 | [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) | Draft | V1 file-backed configuration and migration to control-plane-managed snapshots |
 
 ## RFC Process
 
