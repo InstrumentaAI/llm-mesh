@@ -1,10 +1,8 @@
 use axum::Router;
 
 use super::{
-    chat::router as chat_router,
-    completions::router as completions_router,
-    embeddings::router as embeddings_router,
-    models::router as models_router,
+    chat::router as chat_router, completions::router as completions_router,
+    embeddings::router as embeddings_router, models::router as models_router,
 };
 use crate::app_state::AppState;
 
