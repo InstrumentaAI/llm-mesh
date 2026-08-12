@@ -102,7 +102,7 @@ let app = Router::new()
 
 ## 5. Rationale and Alternatives
 
-One data-plane root service is preferred for V1 because it is simple to deploy and gives applications one well-defined inference entry point. A control panel or separate frontend service is deferred because it adds deployment, CORS, authentication, and version-coordination complexity before those requirements are known.
+One data-plane root service is preferred for V1 because it is simple to deploy and gives applications one well-defined inference entry point. A control plane or separate frontend service is deferred because it adds deployment, CORS, authentication, and version-coordination complexity before those requirements are known.
 
 Exposing unversioned API routes was rejected because it makes backward-compatible evolution harder. Placing UI features inside `/v1/*` was rejected because browser pages are not part of the programmatic API contract.
 
