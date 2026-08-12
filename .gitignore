@@ -73,7 +73,12 @@ docs/_build/
 
 # PyBuilder
 .pybuilder/
-target/
+
+# Rust build artifacts
+**/target/
+**/*.rs.bk
+*.pdb
+*.dSYM/
 
 # Jupyter Notebook
 .ipynb_checkpoints
