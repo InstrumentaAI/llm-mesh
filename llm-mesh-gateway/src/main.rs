@@ -14,7 +14,7 @@ use routes::router;
 /// Starts the llm-mesh gateway on port 8080.
 #[tokio::main]
 async fn main() {
-    let app = router(AppState::default());
+    let app = router(AppState);
     let address = SocketAddr::from((DEFAULT_HOST, DEFAULT_PORT));
     let listener = tokio::net::TcpListener::bind(address)
         .await
