@@ -9,162 +9,183 @@
 
 ## 1. Executive Summary
 
-llm-mesh needs gateway-wide configuration for provider connections, model routing, and future client authentication and policy. This RFC proposes one validated in-memory `GatewayConfiguration` model: V1 creates it from a deployment-managed file, while a future control plane becomes the authoritative source without requiring the data plane to be rewritten.
+llm-mesh needs dynamic, gateway-wide configuration for provider connections, model routing, client identities, and future policy. V1 introduces a minimal control-plane API backed by PostgreSQL: the control plane validates and versions configuration changes, while data-plane gateways serve requests from an atomically replaced, validated in-memory `GatewayConfiguration` snapshot.
+
+PostgreSQL is the durable system of record for gateway management. Redis is the data plane's shared low-latency store for short-lived and operational state; it is not a configuration authority.
 
 ## 2. Motivation and Goals
 
-Gateway-wide settings must not be supplied by each caller because the gateway, rather than an SDK, enforces them consistently. V1 has no control plane, so operators need a safe, practical way to provide these settings; however, treating a file format as the gateway's internal configuration model would make a later control plane migration unnecessarily invasive.
+Gateway-wide settings cannot be supplied by each caller because the gateway, rather than an SDK, enforces them consistently. Rebuilding, redeploying, or restarting gateways for an alias change, a key rotation, or a new caller is operationally unacceptable; V1 therefore needs durable configuration management and runtime updates from the beginning.
 
 - **Goals:**
-  - Define a V1 configuration source outside the gateway image and source repository.
-  - Keep the gateway dependent on a validated configuration snapshot rather than YAML, a database, or a specific secret-management vendor.
-  - Separate bootstrap and machine settings from managed operational settings.
-  - Establish a migration path from file-backed V1 configuration to control-plane-managed configuration.
-  - Fail gateway startup clearly when required configuration is absent or invalid.
+  - Make PostgreSQL the authoritative store for managed gateway configuration in V1.
+  - Provide a minimal V1 control-plane API under `/admin/v1/*` for validated configuration changes.
+  - Apply a complete validated configuration version to running gateways without rebuilding, redeploying, or restarting them.
+  - Keep data-plane request handling independent of PostgreSQL availability and database queries.
+  - Separate bootstrap/machine settings from managed operational configuration.
+  - Ship a reference deployment path that includes the supported PostgreSQL and configuration-delivery setup.
 - **Non-Goals:**
-  - Building the control plane, administrative UI, or administrative APIs.
+  - Building a control-plane UI in V1.
+  - Choosing whether operators use a UI, llm-mesh SDK, CLI, or direct HTTP client for `/admin/v1/*`.
   - Defining the complete authentication, authorization, policy, or secret-manager design.
-  - Live configuration updates in V1.
   - Selecting a cloud, orchestration platform, or secret-management vendor.
 
 ## 3. Proposed Design
 
-### V1 configuration lifecycle
+### V1 planes and lifecycle
 
-The V1 gateway receives a read-only configuration file from its deployment environment. The file is not baked into the container image and must not be committed to the repository when it contains deployment-specific or sensitive values.
-
-At startup, the gateway parses the file, validates it, and converts it to one internal `GatewayConfiguration` value. The data plane uses that value for its lifetime. An invalid configuration prevents the gateway from starting; a configuration change takes effect through a controlled reload or rolling restart.
-
-Plaintext provider credentials and plaintext client API keys are not configuration values. The configuration may contain a reference to a deployment-provided secret or a one-way verifier such as a client API-key hash. The operator chooses how secrets are delivered to the gateway.
-
-### V1 deployment configuration
-
-The gateway image contains the Rust application only. Deployment-managed configuration is supplied separately and mounted read-only when the gateway starts:
+V1 contains both a data plane and a minimal control plane. They have separate route namespaces and responsibilities:
 
 ```text
-Gateway container image
-  └─ llm-mesh Rust binary
-
-Deployment configuration
-  ├─ /opt/llm-mesh/configs/gateway.yaml  ← structured gateway-wide settings
-  └─ secret mounts or references  ← provider credentials and other secrets
+Administrator or automation
+        |
+        | /admin/v1/* configuration command
+        v
+Control plane
+  validate → write versioned configuration → PostgreSQL
+                                              |
+                                              | publish configuration-version update
+                                              v
+Data-plane gateway configuration worker
+  fetch complete version → validate → build immutable snapshot → atomically swap
+                                                               |
+                                                               v
+Data-plane request handlers: /v1/*
+  read only the current in-memory snapshot
 ```
 
-The external file can describe complex settings for multiple callers without putting those settings in each caller application or in the gateway image. For example:
+- **Control plane (`/admin/v1/*`)** accepts administrative configuration changes, validates them, persists a new version in PostgreSQL, and records audit information. It is not used on the caller request path.
+- **Data plane (`/v1/*`)** handles LLM requests. It never queries PostgreSQL to authenticate or route an individual request.
+- **PostgreSQL** is the authoritative, durable configuration store.
+- **Gateway configuration worker** receives configuration-version updates, obtains the complete candidate version, validates it, and atomically replaces the active snapshot only when it is valid.
 
-```yaml
-callers:
-  - id: billing-service
-    api_key_hash: "<one-way verifier>"
-    allowed_models:
-      - openai-small
-      - embedding-small
-    rate_limit:
-      requests_per_minute: 600
+New requests use the new snapshot after a successful swap. Requests already in flight continue with the snapshot they began with. If a candidate cannot be fetched or validated, the gateway retains the last known-good snapshot.
 
-  - id: support-service
-    api_key_hash: "<one-way verifier>"
-    allowed_models:
-      - openai-large
-    rate_limit:
-      requests_per_minute: 120
-```
+### PostgreSQL and Redis responsibilities
 
-The exact authentication and policy fields will be defined by their own RFCs. This example establishes that caller-specific settings are gateway configuration, not caller-provided request data.
-
-V1 operators manage changes as a configuration release:
+llm-mesh uses each datastore for the workload it is designed to serve:
 
 ```text
-Configuration repository or deployment system
-                |
-                | validate and publish a new configuration version
-                v
-      updated read-only configuration mount
-                |
-                | controlled reload or rolling restart
-                v
-        gateway instances with the new snapshot
+Control plane / gateway management
+  PostgreSQL
+    ├─ versioned gateway configuration
+    ├─ client identities and credential verifiers or public keys
+    ├─ model aliases and provider routing settings
+    ├─ configuration audit records
+    ├─ durable per-client token usage and cost records
+    ├─ request/audit correlation records
+    └─ future durable policy and budget definitions
+
+Data plane / request processing
+  Redis
+    ├─ distributed rate-limit counters
+    ├─ future budget consumption and reservations
+    ├─ request-signing replay protection / nonce state
+    ├─ cache entries
+    └─ other short-lived coordination state
 ```
 
-The configuration repository and deployment mechanism are operator choices. A Kubernetes deployment might use ConfigMaps and Secrets; a VM deployment might use a protected file installed by its configuration-management system.
+PostgreSQL is authoritative for managed configuration. Redis must not be used as the source of truth for configuration, identities, aliases, or policy definitions. Conversely, data-plane handlers should not depend on a PostgreSQL query for normal request processing; they use the active in-memory configuration snapshot and Redis only when a feature requires shared operational state.
 
-### Architecture Diagram
+The control plane also persists client-level usage and cost for observability, reporting, audit, and future budget reconciliation. A durable usage record includes the client identity, request time and outcome, selected provider and concrete model, input/output token usage, calculated cost, and a request or audit correlation identifier. The data plane may deliver these records asynchronously so reporting storage does not delay a caller response; its delivery, retry, and loss-handling guarantees require a dedicated observability and usage-accounting design.
+
+### PostgreSQL configuration model
+
+PostgreSQL stores versioned configuration by domain. The exact table design will evolve with feature RFCs, but V1 must support a complete, consistent configuration version rather than applying unrelated rows independently.
 
 ```text
-V1
-
-Operator-managed configuration file
-                |
-                | parse and validate at gateway startup
-                v
-      GatewayConfiguration snapshot
-                |
-                v
-    llm-mesh data plane (routing, future authentication and policy)
-
-Future
-
-Control-plane API/UI --> control-plane database --> configuration distribution
-                                                    |
-                                                    v
-                                      GatewayConfiguration snapshot
-                                                    |
-                                                    v
-                                           llm-mesh data plane
+ConfigurationVersion
+  ├─ version identifier
+  ├─ creation time and actor
+  ├─ validation status
+  └─ domains
+       ├─ provider definitions and credential references
+       ├─ model aliases and routing settings
+       ├─ client identities and credential verifiers/public keys
+       └─ future budgets and policy settings
 ```
 
-The data plane's input is the same validated snapshot in both stages. Only the source that creates and distributes the snapshot changes.
-
-### Configuration domains
-
-The internal model groups gateway-wide settings by domain. The exact Rust fields will be introduced by their feature RFCs, but the boundary is:
+The control plane creates a new version transactionally. A gateway loads that complete version into the internal model:
 
 ```rust
 struct GatewayConfiguration {
-    bootstrap: BootstrapConfiguration,
+    version: ConfigurationVersion,
     providers: ProviderConfiguration,
     routing: RoutingConfiguration,
     authentication: AuthenticationConfiguration,
 }
 ```
 
-- `bootstrap` contains settings needed to start this gateway process, such as its listener and, later, the control-plane connection details.
-- `providers` contains provider definitions and references to provider credentials.
-- `routing` contains gateway-managed settings such as model aliases.
-- `authentication` will contain client identity records and credential verifiers when the authentication design is implemented.
+The internal model is independent of PostgreSQL table shape. It is the only configuration representation consumed by data-plane services.
 
-This schema is a domain model, not a commitment to one external file format or database schema. V1 may represent it in YAML; a future control plane may store it across PostgreSQL tables and map those records to the same gateway model.
+### Runtime update delivery
+
+Configuration changes must not require a gateway restart. V1 gateways maintain an immutable in-memory snapshot and use an asynchronous update path to refresh it.
+
+PostgreSQL notification can signal that a new version exists; periodic reconciliation provides a recovery path if a notification is missed. These mechanisms are for configuration refresh only, never for individual data-plane requests.
+
+```text
+PostgreSQL version N+1 committed
+        |
+        +-- notification wakes gateways promptly
+        |
+        +-- periodic reconciliation detects missed updates
+                    |
+                    v
+      gateway loads and validates version N+1
+                    |
+          valid ────┴──── invalid/unavailable
+            |                    |
+            v                    v
+  atomic active-snapshot    keep active snapshot N
+       swap to N+1
+```
+
+The final notification and reconciliation implementation is an implementation detail, but it must preserve the last known-good configuration and make the active configuration version observable.
+
+### Bootstrap configuration and secrets
+
+Files remain necessary only for bootstrap settings: how this gateway process listens, reaches PostgreSQL, and receives its deployment identity and secret references. They are not the source of aliases, caller records, policies, or provider routing settings.
+
+The standard bootstrap location is:
+
+```text
+/opt/llm-mesh/configs/bootstrap.yaml
+```
+
+Illustrative bootstrap configuration:
+
+```yaml
+listen:
+  host: 0.0.0.0
+  port: 8080
+
+postgres:
+  connection_reference: llm-mesh-postgres
+
+gateway_identity:
+  credential_reference: llm-mesh-gateway-identity
+```
+
+Plaintext provider credentials and private client keys are never stored in the configuration database or bootstrap file. PostgreSQL records may contain a secret reference, public key, or one-way credential verifier. The deployment environment supplies the secret material through the operator's chosen secret-management system.
 
 ### Service interfaces and source ownership
 
-Gateway services must depend on interfaces that provide the information they require, rather than on a configuration file, YAML parser, or database client. This rule applies to every gateway-wide value that V1 initially loads from `gateway.yaml`. The implementation behind an interface owns how that information is obtained.
-
-At the source boundary, a configuration provider owns the current validated `GatewayConfiguration` snapshot:
-
-```rust
-trait GatewayConfigurationProvider {
-    fn current_configuration(&self) -> GatewayConfiguration;
-}
-```
-
-Services consume narrow, domain-specific interfaces rather than the raw YAML document or a broad configuration map:
+Data-plane services depend on narrow domain interfaces, never on YAML, a configuration file, or a PostgreSQL client. The configuration worker is the only data-plane component that obtains managed configuration from PostgreSQL.
 
 ```text
 Gateway service
         |
-        +-- ClientIdentityProvider       → client identities and credential verifiers
-        +-- ModelRoutingProvider         → aliases and routing settings
+        +-- ClientIdentityProvider        → identities and credential verifiers
+        +-- ModelRoutingProvider          → aliases and routing settings
         +-- ProviderConfigurationProvider → provider definitions and credential references
-        +-- future BudgetPolicyProvider  → budgets and policy settings
+        +-- future BudgetPolicyProvider   → budgets and policy settings
                 |
                 v
-      V1: validated snapshot loaded from gateway.yaml
-      Future: validated snapshot distributed by the control plane
+          current validated in-memory snapshot
 ```
 
-The exact relationship between the general configuration provider and each domain provider is an implementation detail. A V1 domain provider may read from one immutable in-memory `GatewayConfiguration` snapshot; a future provider may read from an updated locally cached snapshot. In either case, gateway services do not parse YAML, access configuration files, or query the control-plane database directly.
-
-Authentication is one example. Its boundary is a client-identity provider: authentication receives client identity records and credential verifiers from this interface, then applies the gateway's authentication rules.
+For example, authentication relies on client identity data through an interface; it does not know whether the current snapshot originated in PostgreSQL or how it was delivered:
 
 ```rust
 trait ClientIdentityProvider {
@@ -176,81 +197,47 @@ struct AuthenticationService<P: ClientIdentityProvider> {
 }
 ```
 
-The names and exact method signatures are illustrative. The required separation is:
+This separation applies to every managed domain. It permits control-plane storage and delivery to evolve without changing data-plane request handling or caller-facing API formats.
 
-```text
-Authentication service
-        |
-        | requests current client identities through ClientIdentityProvider
-        v
-ClientIdentityProvider implementation
-        |
-        +-- V1: validated identity snapshot loaded from gateway.yaml
-        |
-        +-- Future: validated identity snapshot distributed by the control plane
-```
+### Reference deployments
 
-This keeps every gateway service stable when the source evolves. The V1 implementations can serve a static in-memory snapshot created at startup. Future implementations can serve updated local snapshots populated by control-plane distribution, without changing service request handling or caller-facing API formats.
+llm-mesh will ship a supported reference deployment path. That path must include PostgreSQL provisioning or connection configuration, bootstrap-file delivery, secret references, database migrations, and the control-plane-to-gateway configuration-update path. Operators using the reference Helm chart, Compose setup, or a future equivalent should not need to invent configuration delivery themselves.
 
-### Source boundary
-
-The gateway startup path consumes a `GatewayConfiguration`, not raw YAML:
-
-```rust
-fn start_gateway(configuration: GatewayConfiguration) {
-    // Build the data plane from validated gateway-wide settings.
-}
-```
-
-In V1, the configuration-loading code produces that value from a file. Later, control-plane distribution produces the same value from a locally cached or delivered configuration snapshot. Request handlers do not parse configuration files and do not query the control-plane database for each request.
-
-### Future control-plane ownership
-
-When a control plane exists, it becomes authoritative for operational settings that administrators change: model aliases, provider routing settings, client identities, API-key verifiers, budgets, and policies. The gateway's local file remains, but becomes bootstrap-only:
-
-```yaml
-listen:
-  host: 0.0.0.0
-  port: 8080
-
-control_plane:
-  endpoint: https://control-plane.internal
-  credential_reference: gateway-control-plane-identity
-```
-
-The control plane then creates and distributes the current operational configuration snapshot. The distribution mechanism is intentionally open: polling, push, or a local agent/cache are all possible designs.
+Other deployment methods remain possible, provided they supply the same bootstrap inputs and meet the same PostgreSQL, migration, secret, and update-delivery requirements.
 
 ## 4. Drawbacks and Risks
 
-- V1 changes require an operational rollout, so a newly added client key or changed alias is not immediately active.
-- Maintaining both bootstrap configuration and control-plane-managed configuration introduces a boundary operators must understand.
-- A future gateway may briefly use a stale local snapshot if configuration distribution is delayed or unavailable.
-- Poor file permissions, secret references, or deployment practices can expose sensitive configuration. Operators must protect configuration mounts and their secret-delivery mechanism.
-- The stable internal model must evolve carefully as new gateway features add fields.
+- PostgreSQL and the control plane are V1 operational dependencies, increasing deployment and maintenance work compared with a static file.
+- The control plane requires strong administrator authentication, authorization, audit logging, and careful API design; these are security-critical.
+- A faulty update pipeline could distribute invalid or unwanted configuration broadly. Versioning, validation, audit records, and rollback are required safeguards.
+- Gateways can temporarily serve a stale last-known-good snapshot while disconnected from PostgreSQL; the maximum acceptable staleness must be defined per configuration domain.
+- Reference deployment artifacts must be maintained alongside the gateway and database schema.
 
 ## 5. Rationale and Alternatives
 
-The proposed snapshot boundary gives V1 a deployable configuration path without treating V1's file as a permanent management system. It also keeps request-path performance and availability independent of a control-plane database lookup.
+PostgreSQL plus a control-plane API makes frequent configuration changes durable, auditable, and dynamically applicable without tying them to an image or deployment lifecycle. In-memory snapshots preserve predictable data-plane latency and availability.
 
-- **Control plane from V1.** Rejected for now because it requires administrative APIs, persistence, identity, and operational UI before the gateway's V1 data plane exists.
-- **Read raw YAML throughout the gateway.** Rejected because every feature would become coupled to V1 file layout and require a later refactor for control-plane configuration.
-- **Environment variables only.** Rejected because structured domains such as provider definitions, aliases, and future client identities are difficult to validate, review, and rotate as individual environment variables.
-- **Query the control plane on every request.** Rejected because it adds request latency and makes the data plane unavailable when the control plane is unavailable.
-- **Do nothing.** The gateway would have no consistent owner or lifecycle for the settings it must enforce.
+- **File-backed configuration with restart or rolling restart.** Rejected because routine changes such as client-key rotation, caller onboarding, and alias updates must not require gateway restarts or deployment rollouts.
+- **File watching and live YAML reload.** Rejected because it still leaves configuration management, versioning, validation, audit, and fleet consistency as deployment-specific problems.
+- **Query PostgreSQL on every request.** Rejected because it adds request latency and couples data-plane availability to the database.
+- **Control plane only in a later release.** Rejected because delaying it would require a disruptive replacement of V1 configuration management once dynamic updates become necessary.
+- **Operator-defined deployment without a reference path.** Rejected because users of our supported deployment path should receive a complete configuration-delivery design, not an architectural gap to solve themselves.
 
 ## 6. Compatibility and Migration
 
-This RFC introduces no caller-facing API change. V1 operators supply the full gateway configuration file at deployment time and apply changes through a controlled restart or reload.
+This RFC introduces `/admin/v1/*` as a V1 control-plane namespace and does not change caller-facing `/v1/*` request formats. Gateway deployments require PostgreSQL, database migrations, and bootstrap configuration at `/opt/llm-mesh/configs/bootstrap.yaml` before they can start.
 
-The future migration preserves the gateway's internal `GatewayConfiguration` model. A control plane first becomes the author and persistent store for an equivalent configuration snapshot; gateways can then be migrated from file-backed to control-plane-backed delivery through a staged rollout. The file remains available for bootstrap settings and as a rollback path while the control-plane delivery path is being validated.
+Each configuration update creates a new version. Gateways keep serving the prior valid version until the new version has been fetched and validated, then switch atomically. If a new version causes an operational problem, the control plane can publish or restore a prior known-good version; gateways apply it through the same update path without restart.
 
-If control-plane configuration delivery fails, an operator can roll back a gateway to the last validated local configuration snapshot or the V1 file-backed configuration, then investigate the failed update without changing caller API behaviour.
+Any earlier file-backed prototype configuration must be migrated into versioned PostgreSQL records before the corresponding gateway feature is enabled. The bootstrap file remains intentionally small and is not a fallback source for managed operational configuration.
 
 ## 7. Unresolved Questions
 
-- What V1 file format and path-selection mechanism should be standardised?
-- Should V1 support a safe file reload, or require only rolling restarts for configuration changes?
-- How should configuration versions, validation, atomic updates, and rollback be represented?
-- Should future distribution use polling, push, or a local configuration agent/cache?
+- Which initial `/admin/v1/*` resources and commands are required for V1, and which configuration domains can remain deferred?
+- How do administrators and automation call the control plane in V1: UI, SDK, CLI, direct HTTP, or a combination?
+- What administrator authentication and authorization model protects `/admin/v1/*`?
+- How are configuration versions approved, rolled back, and audited?
+- Should V1 use PostgreSQL `LISTEN`/`NOTIFY`, polling, or both for configuration-version delivery?
+- What staleness and propagation targets apply to alias changes, credential revocation, and future policy changes?
+- What reference deployment artifact should ship first: Compose, Helm, or both?
 - Which secret-reference format should the gateway support without coupling to a specific secret manager?
-- Which configuration domains must be global versus scoped to a tenant or project when multi-tenancy is introduced?
