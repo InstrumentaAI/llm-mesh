@@ -42,7 +42,7 @@ Multiple client languages are easier this way too: the hard logic lives once in 
 
 ### SDK is sugar; the gateway enforces
 
-Anything that must be enforced or stay consistent across callers lives in the gateway: auth, routing/aliasing, budgets, rate limits, cache, policy (which models a caller is allowed to use), audit, key custody. The SDK is optional client-side convenience (typed models, SSE parsing, clean errors). The gateway validates and enforces every request itself and does not assume the request came from our SDK, since a caller can send a raw HTTP request without it. Policy is configured through an admin interface, which is future work.
+Anything that must be enforced or stay consistent across callers lives in the gateway: auth, routing/aliasing, budgets, rate limits, cache, policy (which models a caller is allowed to use), audit, key custody. The SDK is optional client-side convenience (typed models, SSE parsing, clean errors). The gateway validates and enforces every request itself and does not assume the request came from our SDK, since a caller can send a raw HTTP request without it. V1 introduces a minimal control-plane API under `/admin/v1/*` for managed gateway configuration; its UI and SDK/CLI workflow remain open questions.
 
 ### API format
 
