@@ -1,4 +1,7 @@
-# llm-mesh
+<h1>
+  <img src="docs/assets/llm-mesh-icon.png" alt="llm-mesh gateway icon" width="56" valign="middle">
+  llm-mesh
+</h1>
 
 An LLM gateway that sits between applications and LLM providers, handling routing, authentication, observability, retries, quotas, caching, and governance.
 
