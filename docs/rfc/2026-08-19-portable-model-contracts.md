@@ -75,6 +75,67 @@ This list illustrates the contract's role and is not the final schema.
 
 A contract does not claim that eligible models are behaviorally equivalent. Changing models may still change answer quality, wording, tool choice, latency, cost, and safety behavior. Application-level evaluations remain necessary when those properties matter.
 
+### Illustrative example
+
+The following example demonstrates how a contract is used. Its structure is illustrative and does not define the final contract schema.
+
+An operator creates a contract for a text-based support agent and limits it to three approved targets:
+
+```yaml
+contract: support-agent
+version: 1
+project: customer-support
+
+candidates:
+  - openai/support-primary
+  - anthropic/support-secondary
+  - self-hosted/support-fallback
+
+requires:
+  tool_calling: true
+  structured_output: strict
+  streaming: true
+  min_context_tokens: 32000
+
+constraints:
+  max_input_cost_per_million_tokens: 5.00
+```
+
+The caller references the contract through the normal OpenAI-compatible endpoint:
+
+```json
+{
+  "model": "contract/support-agent@1",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Find my most recent order and summarize its delivery status."
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "find_recent_order",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "response_format": {
+    "type": "json_schema"
+  },
+  "stream": true
+}
+```
+
+Suppose the primary and secondary targets satisfy every requirement, while the self-hosted target supports tools and streaming but only best-effort structured output. The gateway may select the primary and fall back to the secondary. It must not fall back to the self-hosted target because that would violate the contract's strict structured-output requirement.
+
+If neither eligible target is available, the gateway returns a compatibility or availability error rather than silently weakening the contract.
+
 ### Ownership and lifecycle
 
 Contracts are managed configuration, not caller-supplied policy.
