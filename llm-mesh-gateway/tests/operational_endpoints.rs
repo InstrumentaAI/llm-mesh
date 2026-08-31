@@ -14,6 +14,8 @@ mod health;
 mod readiness;
 #[path = "../src/routes.rs"]
 mod routes;
+#[path = "../src/services.rs"]
+mod services;
 
 use app_state::AppState;
 use routes::router;
@@ -21,7 +23,7 @@ use routes::router;
 /// Verifies that a running gateway reports process liveness.
 #[tokio::test]
 async fn health_returns_ok() {
-    let response = router(AppState)
+    let response = router(AppState::default())
         .oneshot(Request::get("/health").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -32,7 +34,7 @@ async fn health_returns_ok() {
 /// Verifies that the dependency-free skeleton accepts inference traffic.
 #[tokio::test]
 async fn readiness_returns_ok_without_dependencies() {
-    let response = router(AppState)
+    let response = router(AppState::default())
         .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
         .await
         .unwrap();
