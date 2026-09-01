@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::usage_stores::UsageStore;
+use crate::stores::UsageStore;
 
 /// Defines how the gateway accounts for and limits caller usage.
 ///

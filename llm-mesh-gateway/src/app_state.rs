@@ -4,7 +4,7 @@ use crate::services::{
     AuthenticationService, PolicyService, UsageService, default_authentication_service,
     default_policy_service, default_usage_service,
 };
-use crate::usage_stores::RedisUsageStore;
+use crate::stores::RedisUsageStore;
 
 /// Shared dependencies available to request handlers and middleware.
 ///
