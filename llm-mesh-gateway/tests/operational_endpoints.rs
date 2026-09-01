@@ -16,6 +16,8 @@ mod readiness;
 mod routes;
 #[path = "../src/services/mod.rs"]
 mod services;
+#[path = "../src/usage_stores/mod.rs"]
+mod usage_stores;
 
 use app_state::AppState;
 use routes::router;

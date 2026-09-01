@@ -5,6 +5,7 @@ mod health;
 mod readiness;
 mod routes;
 mod services;
+mod usage_stores;
 
 use std::net::SocketAddr;
 
