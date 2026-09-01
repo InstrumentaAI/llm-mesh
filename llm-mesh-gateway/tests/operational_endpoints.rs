@@ -14,7 +14,7 @@ mod health;
 mod readiness;
 #[path = "../src/routes.rs"]
 mod routes;
-#[path = "../src/services.rs"]
+#[path = "../src/services/mod.rs"]
 mod services;
 
 use app_state::AppState;
