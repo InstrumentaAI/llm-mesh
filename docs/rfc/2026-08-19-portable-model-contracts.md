@@ -44,6 +44,8 @@ A portable model contract instead answers, "What must any selected target suppor
 
 llm-mesh supports two complementary ways to address models.
 
+Model routing and alias semantics remain defined by the [Model Routing and Aliasing RFC](./2026-08-01-model-routing-and-aliasing.md) and are not redefined by this proposal.
+
 **Explicit routing** uses a direct model name or an operator-defined alias with an ordered target list. The operator decides where requests go and in which fallback order.
 
 **Contract routing** uses a portable contract. The operator defines what the application requires and which configured targets may be considered; the gateway selects only from eligible targets.
@@ -185,6 +187,8 @@ The control plane owns contract definitions, versions, candidate allowlists, cli
 The data plane performs no database lookup for an individual request. It resolves the contract and selects an eligible target using the current validated in-memory snapshot.
 
 ### V1 boundary
+
+**Deferred:** Portable model contracts are not an explicit V1 delivery requirement. V1 should preserve the architectural extension points needed to add this capability later without redesigning provider, routing, or configuration models.
 
 V1 portable contracts apply only to text-language inference through the supported language endpoints. V1 may cover tools, structured text output, streaming, context limits, and operational constraints where the provider adapters can enforce them.
 
