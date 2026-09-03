@@ -53,6 +53,7 @@ impl FromStr for UsageStoreType {
 }
 
 /// Selects and constructs the usage store configured for this deployment.
+#[allow(clippy::question_mark)] // Keep error propagation explicit in the store factory.
 pub fn default_usage_store() -> Result<Arc<dyn UsageStore>, UsageStoreBuildError> {
     let store_type = match UsageStoreType::from_env() {
         Ok(store_type) => store_type,
