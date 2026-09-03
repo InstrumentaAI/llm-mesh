@@ -1,6 +1,63 @@
-/// Shared dependencies for request handlers.
+use std::sync::Arc;
+
+use crate::services::{
+    AuthenticationService, PolicyService, UsageService, default_authentication_service,
+    default_policy_service, default_usage_service,
+};
+use crate::stores::RedisUsageStore;
+
+/// Shared dependencies available to request handlers and middleware.
 ///
-/// V1 starts without external dependencies. Provider clients, Redis, and other
-/// shared services will be added here as their implementations are introduced.
-#[derive(Clone, Default)]
-pub struct AppState;
+/// Routes use these narrow service interfaces instead of directly depending on
+/// infrastructure such as PostgreSQL, Redis, or configuration snapshots.
+#[derive(Clone)]
+#[allow(dead_code)] // Request middleware and handlers will consume these dependencies in a later change.
+pub struct AppState {
+    authentication_service: Arc<dyn AuthenticationService>,
+    policy_service: Arc<dyn PolicyService>,
+    usage_service: Arc<dyn UsageService>,
+}
+
+#[allow(dead_code)] // Request middleware and handlers will consume these accessors in a later change.
+impl AppState {
+    /// Creates application state from the gateway's shared services.
+    pub fn new(
+        authentication_service: Arc<dyn AuthenticationService>,
+        policy_service: Arc<dyn PolicyService>,
+        usage_service: Arc<dyn UsageService>,
+    ) -> Self {
+        Self {
+            authentication_service,
+            policy_service,
+            usage_service,
+        }
+    }
+
+    /// Returns the service that authenticates data-plane callers.
+    pub fn authentication_service(&self) -> &dyn AuthenticationService {
+        self.authentication_service.as_ref()
+    }
+
+    /// Returns the service that evaluates request policies.
+    pub fn policy_service(&self) -> &dyn PolicyService {
+        self.policy_service.as_ref()
+    }
+
+    /// Returns the service that accounts for and limits caller usage.
+    pub fn usage_service(&self) -> &dyn UsageService {
+        self.usage_service.as_ref()
+    }
+}
+
+impl Default for AppState {
+    /// Creates the dependency-free service set used by the initial gateway skeleton.
+    fn default() -> Self {
+        let usage_store = Arc::new(RedisUsageStore);
+
+        Self::new(
+            default_authentication_service(),
+            default_policy_service(),
+            default_usage_service(usage_store),
+        )
+    }
+}
