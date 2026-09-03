@@ -4,7 +4,7 @@ use crate::services::{
     AuthenticationService, PolicyService, UsageService, default_authentication_service,
     default_policy_service, default_usage_service,
 };
-use crate::stores::RedisUsageStore;
+use crate::stores::default_usage_store;
 
 /// Shared dependencies available to request handlers and middleware.
 ///
@@ -52,8 +52,7 @@ impl AppState {
 impl Default for AppState {
     /// Creates the dependency-free service set used by the initial gateway skeleton.
     fn default() -> Self {
-        let usage_store =
-            Arc::new(RedisUsageStore::new().expect("Redis cluster configuration should be valid"));
+        let usage_store = default_usage_store().expect("usage store configuration should be valid");
 
         Self::new(
             default_authentication_service(),

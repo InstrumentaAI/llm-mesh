@@ -62,11 +62,14 @@ impl RedisUsageStore {
 
     /// Creates a store from the provided Redis configuration.
     pub fn from_config(config: RedisConfig) -> RedisResult<Self> {
-        let client = ClusterClientBuilder::new(config.nodes)
+        let client_result = ClusterClientBuilder::new(config.nodes)
             .retries(config.retries)
-            .build()?;
+            .build();
 
-        Ok(Self { client })
+        match client_result {
+            Ok(client) => Ok(Self { client }),
+            Err(error) => Err(error),
+        }
     }
 
     /// Creates a store from the provided Redis cluster seed node URLs.
