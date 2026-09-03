@@ -52,7 +52,8 @@ impl AppState {
 impl Default for AppState {
     /// Creates the dependency-free service set used by the initial gateway skeleton.
     fn default() -> Self {
-        let usage_store = Arc::new(RedisUsageStore);
+        let usage_store =
+            Arc::new(RedisUsageStore::new().expect("Redis cluster configuration should be valid"));
 
         Self::new(
             default_authentication_service(),
