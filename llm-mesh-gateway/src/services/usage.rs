@@ -16,7 +16,7 @@ pub struct DefaultUsageService {
 impl DefaultUsageService {
     /// Creates a usage service backed by the provided usage store.
     pub fn new(store: Arc<dyn UsageStore>) -> Self {
-        return Self { store };
+        Self { store }
     }
 }
 
@@ -24,5 +24,5 @@ impl UsageService for DefaultUsageService {}
 
 /// Creates a usage service backed by the provided usage store.
 pub fn default_usage_service(store: Arc<dyn UsageStore>) -> Arc<dyn UsageService> {
-    return Arc::new(DefaultUsageService::new(store));
+    Arc::new(DefaultUsageService::new(store))
 }

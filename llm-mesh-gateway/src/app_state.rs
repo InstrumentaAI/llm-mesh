@@ -26,26 +26,26 @@ impl AppState {
         policy_service: Arc<dyn PolicyService>,
         usage_service: Arc<dyn UsageService>,
     ) -> Self {
-        return Self {
+        Self {
             authentication_service,
             policy_service,
             usage_service,
-        };
+        }
     }
 
     /// Returns the service that authenticates data-plane callers.
     pub fn authentication_service(&self) -> &dyn AuthenticationService {
-        return self.authentication_service.as_ref();
+        self.authentication_service.as_ref()
     }
 
     /// Returns the service that evaluates request policies.
     pub fn policy_service(&self) -> &dyn PolicyService {
-        return self.policy_service.as_ref();
+        self.policy_service.as_ref()
     }
 
     /// Returns the service that accounts for and limits caller usage.
     pub fn usage_service(&self) -> &dyn UsageService {
-        return self.usage_service.as_ref();
+        self.usage_service.as_ref()
     }
 }
 
@@ -54,10 +54,10 @@ impl Default for AppState {
     fn default() -> Self {
         let usage_store = Arc::new(RedisUsageStore);
 
-        return Self::new(
+        Self::new(
             default_authentication_service(),
             default_policy_service(),
             default_usage_service(usage_store),
-        );
+        )
     }
 }

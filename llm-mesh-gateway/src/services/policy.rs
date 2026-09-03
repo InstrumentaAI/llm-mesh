@@ -14,5 +14,5 @@ impl PolicyService for NoopPolicyService {}
 
 /// Creates the initial policy service dependency.
 pub fn default_policy_service() -> Arc<dyn PolicyService> {
-    return Arc::new(NoopPolicyService);
+    Arc::new(NoopPolicyService)
 }

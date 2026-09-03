@@ -14,5 +14,5 @@ impl AuthenticationService for NoopAuthenticationService {}
 
 /// Creates the initial authentication service dependency.
 pub fn default_authentication_service() -> Arc<dyn AuthenticationService> {
-    return Arc::new(NoopAuthenticationService);
+    Arc::new(NoopAuthenticationService)
 }
