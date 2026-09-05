@@ -187,31 +187,6 @@ impl UsageStore for RedisUsageStore {
         }
     }
 
-    async fn increment_usage(&self, key: &str, amount: u64) -> Result<u64, UsageStoreError> {
-        match Self::validate_key(key, "increment_usage") {
-            Ok(()) => {}
-            Err(error) => return Err(error),
-        }
-
-        let mut connection = self.connection();
-
-        match redis::cmd("INCRBY")
-            .arg(key)
-            .arg(amount)
-            .query_async(&mut connection)
-            .await
-        {
-            Ok(usage) => {
-                debug!(
-                    operation = "increment_usage",
-                    "Redis usage operation completed"
-                );
-                Ok(usage)
-            }
-            Err(error) => Err(Self::map_redis_error("increment_usage", error)),
-        }
-    }
-
     async fn reset_usage(&self, key: &str) -> Result<(), UsageStoreError> {
         match Self::validate_key(key, "reset_usage") {
             Ok(()) => {}

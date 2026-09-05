@@ -38,7 +38,6 @@ pub enum UsageStoreError {
 #[async_trait]
 pub trait UsageStore: Send + Sync {
     async fn get_usage(&self, key: &str) -> Result<u64, UsageStoreError>;
-    async fn increment_usage(&self, key: &str, amount: u64) -> Result<u64, UsageStoreError>;
     async fn reset_usage(&self, key: &str) -> Result<(), UsageStoreError>;
     async fn set_usage(&self, key: &str, amount: u64) -> Result<(), UsageStoreError>;
     async fn delete_usage(&self, key: &str) -> Result<(), UsageStoreError>;
