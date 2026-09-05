@@ -1,11 +1,13 @@
 use std::env;
 
+use async_trait::async_trait;
 use redis::{
-    RedisResult,
-    cluster::{ClusterClient, ClusterClientBuilder},
+    ErrorKind, RedisError, RedisResult, cluster::ClusterClientBuilder,
+    cluster_async::ClusterConnection,
 };
 
 use super::UsageStore;
+use super::UsageStoreError;
 
 const REDIS_CLUSTER_NODES_ENV: &str = "REDIS_CLUSTER_NODES";
 const REDIS_CLUSTER_RETRIES_ENV: &str = "REDIS_CLUSTER_RETRIES";
@@ -13,14 +15,14 @@ const DEFAULT_REDIS_CLUSTER_NODE: &str = "redis://127.0.0.1:6379/";
 const DEFAULT_REDIS_CLUSTER_RETRIES: u32 = 5;
 
 /// Redis cluster configuration loaded from the process environment.
-pub struct RedisConfig {
-    pub nodes: Vec<String>,
-    pub retries: u32,
+struct RedisConfig {
+    nodes: Vec<String>,
+    retries: u32,
 }
 
 impl RedisConfig {
     /// Loads comma-separated Redis seed node URLs from the environment.
-    pub fn from_env_get_node() -> Vec<String> {
+    fn from_env_get_node() -> Vec<String> {
         let configured_nodes = env::var(REDIS_CLUSTER_NODES_ENV)
             .unwrap_or_else(|_| DEFAULT_REDIS_CLUSTER_NODE.to_owned());
 
@@ -33,7 +35,7 @@ impl RedisConfig {
     }
 
     /// Loads the Redis command retry count from the environment.
-    pub fn from_env_get_retries() -> u32 {
+    fn from_env_get_retries() -> u32 {
         env::var(REDIS_CLUSTER_RETRIES_ENV)
             .ok()
             .and_then(|retries| retries.parse().ok())
@@ -41,7 +43,7 @@ impl RedisConfig {
     }
 
     /// Loads the complete Redis configuration from the environment.
-    pub fn from_env() -> Self {
+    fn from_env() -> Self {
         Self {
             nodes: Self::from_env_get_node(),
             retries: Self::from_env_get_retries(),
@@ -51,44 +53,168 @@ impl RedisConfig {
 
 /// Redis-backed usage storage.
 pub struct RedisUsageStore {
-    client: ClusterClient,
+    connection: ClusterConnection,
 }
 
 impl RedisUsageStore {
+    fn validate_key(key: &str, operation: &'static str) -> Result<(), UsageStoreError> {
+        if key.trim().is_empty() {
+            return Err(UsageStoreError::InvalidData {
+                operation,
+                message: "usage key cannot be empty".to_owned(),
+            });
+        }
+
+        Ok(())
+    }
+
+    fn map_redis_error(operation: &'static str, error: RedisError) -> UsageStoreError {
+        if error.is_timeout() {
+            return UsageStoreError::Timeout {
+                operation,
+                source: Box::new(error),
+            };
+        }
+
+        match error.kind() {
+            ErrorKind::AuthenticationFailed => UsageStoreError::Authentication {
+                source: Box::new(error),
+            },
+            ErrorKind::Parse
+            | ErrorKind::UnexpectedReturnType
+            | ErrorKind::InvalidClientConfig
+            | ErrorKind::Client
+            | ErrorKind::RESP3NotSupported => UsageStoreError::InvalidData {
+                operation,
+                message: error.to_string(),
+            },
+            _ => UsageStoreError::Resource {
+                operation,
+                source: Box::new(error),
+            },
+        }
+    }
+
     /// Creates a store from comma-separated Redis seed nodes in the environment.
-    pub fn new() -> RedisResult<Self> {
-        Self::from_config(RedisConfig::from_env())
+    pub async fn new() -> RedisResult<Self> {
+        Self::from_config(RedisConfig::from_env()).await
     }
 
     /// Creates a store from the provided Redis configuration.
-    pub fn from_config(config: RedisConfig) -> RedisResult<Self> {
+    async fn from_config(config: RedisConfig) -> RedisResult<Self> {
         let client_result = ClusterClientBuilder::new(config.nodes)
             .retries(config.retries)
             .build();
 
-        match client_result {
-            Ok(client) => Ok(Self { client }),
+        let client = match client_result {
+            Ok(client) => client,
+            Err(error) => return Err(error),
+        };
+
+        match client.get_async_connection().await {
+            Ok(connection) => Ok(Self { connection }),
             Err(error) => Err(error),
         }
     }
 
-    /// Creates a store from the provided Redis cluster seed node URLs.
-    pub fn from_nodes(nodes: Vec<String>) -> RedisResult<Self> {
-        Self::from_config(RedisConfig {
-            nodes,
-            retries: DEFAULT_REDIS_CLUSTER_RETRIES,
-        })
-    }
-
-    /// Returns Redis cluster seed nodes configured through the environment.
-    pub fn get_nodes() -> Vec<String> {
-        RedisConfig::from_env_get_node()
-    }
-
-    /// Returns the underlying cluster client.
-    pub fn get_client(&self) -> &ClusterClient {
-        &self.client
+    /// Returns a handle to the reusable asynchronous cluster connection.
+    fn connection(&self) -> ClusterConnection {
+        self.connection.clone()
     }
 }
 
-impl UsageStore for RedisUsageStore {}
+#[async_trait]
+impl UsageStore for RedisUsageStore {
+    async fn get_usage(&self, key: &str) -> Result<u64, UsageStoreError> {
+        match Self::validate_key(key, "get_usage") {
+            Ok(()) => {}
+            Err(error) => return Err(error),
+        }
+
+        let mut connection = self.connection();
+
+        match redis::cmd("GET")
+            .arg(key)
+            .query_async(&mut connection)
+            .await
+        {
+            Ok(usage) => Ok(usage),
+            Err(error) => Err(Self::map_redis_error("get_usage", error)),
+        }
+    }
+
+    async fn delete_usage(&self, key: &str) -> Result<(), UsageStoreError> {
+        match Self::validate_key(key, "delete_usage") {
+            Ok(()) => {}
+            Err(error) => return Err(error),
+        }
+
+        let mut connection = self.connection();
+
+        match redis::cmd("DEL")
+            .arg(key)
+            .query_async(&mut connection)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => Err(Self::map_redis_error("delete_usage", error)),
+        }
+    }
+
+    async fn increment_usage(&self, key: &str, amount: u64) -> Result<u64, UsageStoreError> {
+        match Self::validate_key(key, "increment_usage") {
+            Ok(()) => {}
+            Err(error) => return Err(error),
+        }
+
+        let mut connection = self.connection();
+
+        match redis::cmd("INCRBY")
+            .arg(key)
+            .arg(amount)
+            .query_async(&mut connection)
+            .await
+        {
+            Ok(usage) => Ok(usage),
+            Err(error) => Err(Self::map_redis_error("increment_usage", error)),
+        }
+    }
+
+    async fn reset_usage(&self, key: &str) -> Result<(), UsageStoreError> {
+        match Self::validate_key(key, "reset_usage") {
+            Ok(()) => {}
+            Err(error) => return Err(error),
+        }
+
+        let mut connection = self.connection();
+
+        match redis::cmd("SET")
+            .arg(key)
+            .arg(0)
+            .query_async(&mut connection)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => Err(Self::map_redis_error("reset_usage", error)),
+        }
+    }
+
+    async fn set_usage(&self, key: &str, amount: u64) -> Result<(), UsageStoreError> {
+        match Self::validate_key(key, "set_usage") {
+            Ok(()) => {}
+            Err(error) => return Err(error),
+        }
+
+        let mut connection = self.connection();
+
+        match redis::cmd("SET")
+            .arg(key)
+            .arg(amount)
+            .query_async(&mut connection)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => Err(Self::map_redis_error("set_usage", error)),
+        }
+    }
+}

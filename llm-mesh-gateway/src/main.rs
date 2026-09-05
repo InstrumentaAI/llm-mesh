@@ -24,7 +24,10 @@ async fn main() {
         )
         .init();
 
-    let app = router(AppState::default());
+    let state = AppState::from_defaults()
+        .await
+        .expect("usage store should initialize");
+    let app = router(state);
     let address = SocketAddr::from((DEFAULT_HOST, DEFAULT_PORT));
     let listener = tokio::net::TcpListener::bind(address)
         .await
