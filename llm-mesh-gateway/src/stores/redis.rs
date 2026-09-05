@@ -5,6 +5,7 @@ use redis::{
     ErrorKind, RedisError, RedisResult, cluster::ClusterClientBuilder,
     cluster_async::ClusterConnection,
 };
+use tracing::{debug, error, info, warn};
 
 use super::UsageStore;
 use super::UsageStoreError;
@@ -59,6 +60,7 @@ pub struct RedisUsageStore {
 impl RedisUsageStore {
     fn validate_key(key: &str, operation: &'static str) -> Result<(), UsageStoreError> {
         if key.trim().is_empty() {
+            warn!(operation, "rejected Redis usage operation with empty key");
             return Err(UsageStoreError::InvalidData {
                 operation,
                 message: "usage key cannot be empty".to_owned(),
@@ -69,6 +71,8 @@ impl RedisUsageStore {
     }
 
     fn map_redis_error(operation: &'static str, error: RedisError) -> UsageStoreError {
+        warn!(operation, error_kind = ?error.kind(), error = %error, "Redis usage operation failed");
+
         if error.is_timeout() {
             return UsageStoreError::Timeout {
                 operation,
@@ -102,18 +106,31 @@ impl RedisUsageStore {
 
     /// Creates a store from the provided Redis configuration.
     async fn from_config(config: RedisConfig) -> RedisResult<Self> {
+        let node_count = config.nodes.len();
+        let retries = config.retries;
+        info!(node_count, retries, "initializing Redis usage store");
+
         let client_result = ClusterClientBuilder::new(config.nodes)
-            .retries(config.retries)
+            .retries(retries)
             .build();
 
         let client = match client_result {
             Ok(client) => client,
-            Err(error) => return Err(error),
+            Err(error) => {
+                error!(error = %error, "failed to build Redis cluster client");
+                return Err(error);
+            }
         };
 
         match client.get_async_connection().await {
-            Ok(connection) => Ok(Self { connection }),
-            Err(error) => Err(error),
+            Ok(connection) => {
+                info!(node_count, "Redis usage store connected");
+                Ok(Self { connection })
+            }
+            Err(error) => {
+                error!(error = %error, "failed to connect Redis usage store");
+                Err(error)
+            }
         }
     }
 
@@ -138,7 +155,10 @@ impl UsageStore for RedisUsageStore {
             .query_async(&mut connection)
             .await
         {
-            Ok(usage) => Ok(usage),
+            Ok(usage) => {
+                debug!(operation = "get_usage", "Redis usage operation completed");
+                Ok(usage)
+            }
             Err(error) => Err(Self::map_redis_error("get_usage", error)),
         }
     }
@@ -156,7 +176,13 @@ impl UsageStore for RedisUsageStore {
             .query_async(&mut connection)
             .await
         {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                debug!(
+                    operation = "delete_usage",
+                    "Redis usage operation completed"
+                );
+                Ok(())
+            }
             Err(error) => Err(Self::map_redis_error("delete_usage", error)),
         }
     }
@@ -175,7 +201,13 @@ impl UsageStore for RedisUsageStore {
             .query_async(&mut connection)
             .await
         {
-            Ok(usage) => Ok(usage),
+            Ok(usage) => {
+                debug!(
+                    operation = "increment_usage",
+                    "Redis usage operation completed"
+                );
+                Ok(usage)
+            }
             Err(error) => Err(Self::map_redis_error("increment_usage", error)),
         }
     }
@@ -194,7 +226,10 @@ impl UsageStore for RedisUsageStore {
             .query_async(&mut connection)
             .await
         {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                debug!(operation = "reset_usage", "Redis usage operation completed");
+                Ok(())
+            }
             Err(error) => Err(Self::map_redis_error("reset_usage", error)),
         }
     }
@@ -213,7 +248,10 @@ impl UsageStore for RedisUsageStore {
             .query_async(&mut connection)
             .await
         {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                debug!(operation = "set_usage", "Redis usage operation completed");
+                Ok(())
+            }
             Err(error) => Err(Self::map_redis_error("set_usage", error)),
         }
     }
