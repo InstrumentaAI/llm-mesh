@@ -12,6 +12,7 @@ use std::net::SocketAddr;
 use app_state::AppState;
 use constant::{DEFAULT_HOST, DEFAULT_PORT};
 use routes::router;
+use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 /// Starts the llm-mesh gateway on port 8080.
@@ -28,6 +29,12 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(address)
         .await
         .expect("gateway should bind to port 8080");
+
+    info!(
+        bind_address = %address.ip(),
+        port = address.port(),
+        "llm-mesh gateway started"
+    );
 
     axum::serve(listener, app)
         .await
