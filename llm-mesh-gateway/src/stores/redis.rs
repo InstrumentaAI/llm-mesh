@@ -12,7 +12,6 @@ use super::UsageStoreError;
 
 const REDIS_CLUSTER_NODES_ENV: &str = "REDIS_CLUSTER_NODES";
 const REDIS_CLUSTER_RETRIES_ENV: &str = "REDIS_CLUSTER_RETRIES";
-const DEFAULT_REDIS_CLUSTER_NODE: &str = "redis://127.0.0.1:6379/";
 const DEFAULT_REDIS_CLUSTER_RETRIES: u32 = 5;
 
 /// Redis cluster configuration loaded from the process environment.
@@ -23,16 +22,38 @@ struct RedisConfig {
 
 impl RedisConfig {
     /// Loads comma-separated Redis seed node URLs from the environment.
-    fn from_env_get_node() -> Vec<String> {
-        let configured_nodes = env::var(REDIS_CLUSTER_NODES_ENV)
-            .unwrap_or_else(|_| DEFAULT_REDIS_CLUSTER_NODE.to_owned());
+    fn from_env_get_nodes() -> RedisResult<Vec<String>> {
+        let configured_nodes = match env::var(REDIS_CLUSTER_NODES_ENV) {
+            Ok(nodes) => nodes,
+            Err(env::VarError::NotPresent) => {
+                return Err(RedisError::from((
+                    ErrorKind::InvalidClientConfig,
+                    "REDIS_CLUSTER_NODES must be configured",
+                )));
+            }
+            Err(env::VarError::NotUnicode(_)) => {
+                return Err(RedisError::from((
+                    ErrorKind::InvalidClientConfig,
+                    "REDIS_CLUSTER_NODES must contain valid Unicode",
+                )));
+            }
+        };
 
-        configured_nodes
+        let nodes = configured_nodes
             .split(',')
             .map(str::trim)
             .filter(|node| !node.is_empty())
             .map(str::to_owned)
-            .collect()
+            .collect::<Vec<_>>();
+
+        if nodes.is_empty() {
+            return Err(RedisError::from((
+                ErrorKind::InvalidClientConfig,
+                "REDIS_CLUSTER_NODES must contain at least one seed node",
+            )));
+        }
+
+        Ok(nodes)
     }
 
     /// Loads the Redis command retry count from the environment.
@@ -44,11 +65,17 @@ impl RedisConfig {
     }
 
     /// Loads the complete Redis configuration from the environment.
-    fn from_env() -> Self {
-        Self {
-            nodes: Self::from_env_get_node(),
+    #[allow(clippy::question_mark)] // Keep configuration error propagation explicit.
+    fn from_env() -> RedisResult<Self> {
+        let nodes = match Self::from_env_get_nodes() {
+            Ok(nodes) => nodes,
+            Err(error) => return Err(error),
+        };
+
+        Ok(Self {
+            nodes,
             retries: Self::from_env_get_retries(),
-        }
+        })
     }
 }
 
@@ -101,7 +128,15 @@ impl RedisUsageStore {
 
     /// Creates a store from comma-separated Redis seed nodes in the environment.
     pub async fn new() -> RedisResult<Self> {
-        Self::from_config(RedisConfig::from_env()).await
+        let config = match RedisConfig::from_env() {
+            Ok(config) => config,
+            Err(error) => {
+                error!(error = %error, "invalid Redis usage store configuration");
+                return Err(error);
+            }
+        };
+
+        Self::from_config(config).await
     }
 
     /// Creates a store from the provided Redis configuration.
