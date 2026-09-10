@@ -1,4 +1,4 @@
-# RFC 0004: Gateway Configuration Management
+# RFC 2026-08-08-gateway-configuration-management — Gateway Configuration Management
 
 - **Start Date:** 2026-08-08
 - **Author(s):** TBD

@@ -1,4 +1,4 @@
-# RFC 0002: Rust-Native Gateway
+# RFC 2026-07-29-rust-native-gateway — Rust-Native Gateway
 
 - **Start Date:** 2026-07-29
 - **Author(s):** TBD
