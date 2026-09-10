@@ -49,31 +49,68 @@ The gateway owns its request and response types. They are modeled on OpenAI's st
 
 The gateway defines an explicit set of **base fields for both the request and the response**. These are the fields the gateway supports directly for every provider — widely available parameters such as `model`, `messages`, `temperature`, `max_tokens`, and `stop`. A base field is validated and mapped by every provider adapter. Any field outside this base set travels in `extra` (see Capability differences); the gateway does not support it directly and does not guarantee it reaches or returns from any given provider.
 
-The Rust types shown throughout this RFC are illustrative. They fix the shape and semantics — an OpenAI-shaped base set plus `extra` for the request and response, one common error type carrying a category, one normalized stream event — not the exact field list, which is settled in implementation.
+The Rust types shown throughout this RFC are illustrative. They fix the shape and semantics — a per-operation base set plus `extra` for each request and response, one common error type carrying a category, one normalized stream event — not the exact field list, which is settled in implementation.
+
+Each gateway operation (chat, completions, embeddings) has its own request and
+response type. There is no single generic request type: the operations differ in
+their base fields, so one shared struct would be a bag of optionals. Every type
+carries its own base fields plus an `extra` for provider-specific data (see
+Capability differences). A provider need not support every operation (for
+example, Anthropic has no native embeddings endpoint).
 
 ```rust
-pub struct ProviderChatRequest {
+// Chat completions
+pub struct ChatRequest {
     pub model: String,             // concrete provider_model, already resolved by routing
     pub messages: Vec<Message>,
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
-    pub top_p: Option<f32>,
     pub stop: Option<Vec<String>>,
     pub stream: bool,
     pub tools: Option<Vec<Tool>>,
-    pub extra: ProviderExtra,      // provider-targeted passthrough, see below
+    pub extra: Extra,              // provider-targeted passthrough, see below
 }
-
-pub struct ProviderChatResponse {
+pub struct ChatResponse {
     pub id: String,
     pub model: String,             // concrete provider_model that served the request
     pub choices: Vec<Choice>,
     pub usage: Usage,
-    pub extra: serde_json::Value,  // provider output with no core-schema slot
+    pub extra: serde_json::Value,  // provider output with no base-field slot
+}
+
+// Completions (legacy, plain-prompt)
+pub struct CompletionRequest {
+    pub model: String,
+    pub prompt: String,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+    pub stop: Option<Vec<String>>,
+    pub stream: bool,
+    pub extra: Extra,
+}
+pub struct CompletionResponse {
+    pub id: String,
+    pub model: String,
+    pub choices: Vec<Choice>,
+    pub usage: Usage,
+    pub extra: serde_json::Value,
+}
+
+// Embeddings (text -> vector)
+pub struct EmbeddingRequest {
+    pub model: String,
+    pub input: Vec<String>,
+    pub extra: Extra,
+}
+pub struct EmbeddingResponse {
+    pub model: String,
+    pub embeddings: Vec<Vec<f32>>,
+    pub usage: Usage,
+    pub extra: serde_json::Value,
 }
 ```
 
-The public `/v1/*` API speaks OpenAI's wire format. The API layer translates the OpenAI wire request into `ProviderChatRequest` and `ProviderChatResponse` back into the OpenAI wire response. Because the internal types are OpenAI-shaped, this translation is near-identity. The provider implementations translate between these internal types and each provider's wire format.
+The public `/v1/*` API speaks OpenAI's wire format. The API layer translates each OpenAI wire request into its gateway request type and the gateway response type back into the OpenAI wire response. Because the internal types are OpenAI-shaped, this translation is near-identity. The provider implementations translate between these internal types and each provider's wire format.
 
 ### Provider adapters: OpenAI and Anthropic
 
