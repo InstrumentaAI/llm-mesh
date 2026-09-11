@@ -1,4 +1,4 @@
-# RFC [0000]: [Feature or Project Name]
+# RFC [YYYY-MM-DD-slug] — [Feature or Project Name]
 
 - **Start Date:** [YYYY-MM-DD]
 - **Author(s):** TBD

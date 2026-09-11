@@ -4,7 +4,7 @@ use crate::services::{
     AuthenticationService, PolicyService, UsageService, default_authentication_service,
     default_policy_service, default_usage_service,
 };
-use crate::stores::RedisUsageStore;
+use crate::stores::{UsageStoreBuildError, default_usage_store};
 
 /// Shared dependencies available to request handlers and middleware.
 ///
@@ -20,6 +20,20 @@ pub struct AppState {
 
 #[allow(dead_code)] // Request middleware and handlers will consume these accessors in a later change.
 impl AppState {
+    /// Creates application state using the configured default dependencies.
+    pub async fn from_defaults() -> Result<Self, UsageStoreBuildError> {
+        let usage_store = match default_usage_store().await {
+            Ok(store) => store,
+            Err(error) => return Err(error),
+        };
+
+        Ok(Self::new(
+            default_authentication_service(),
+            default_policy_service(),
+            default_usage_service(usage_store),
+        ))
+    }
+
     /// Creates application state from the gateway's shared services.
     pub fn new(
         authentication_service: Arc<dyn AuthenticationService>,
@@ -46,18 +60,5 @@ impl AppState {
     /// Returns the service that accounts for and limits caller usage.
     pub fn usage_service(&self) -> &dyn UsageService {
         self.usage_service.as_ref()
-    }
-}
-
-impl Default for AppState {
-    /// Creates the dependency-free service set used by the initial gateway skeleton.
-    fn default() -> Self {
-        let usage_store = Arc::new(RedisUsageStore);
-
-        Self::new(
-            default_authentication_service(),
-            default_policy_service(),
-            default_usage_service(usage_store),
-        )
     }
 }

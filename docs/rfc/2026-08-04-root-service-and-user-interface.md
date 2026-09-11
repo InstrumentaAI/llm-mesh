@@ -1,4 +1,4 @@
-# RFC 0003: Root Service and Future Control Plane
+# RFC 2026-08-04-root-service-and-user-interface — Root Service and Future Control Plane
 
 - **Start Date:** 2026-08-04
 - **Author(s):** TBD
@@ -21,7 +21,7 @@ llm-mesh needs a clear external boundary before individual gateway capabilities 
 - **Control plane:** The administrative path that configures and governs the data plane, including providers, aliases, keys, policies, and users. It is deferred beyond V1 and reserved under `/admin/v1/*`.
 
 - **Goals:** Define stable data-plane route namespaces; keep the API versioned; expose operational health endpoints; reserve a future-safe boundary for management functions.
-- **Non-Goals:** Design or implement a user interface or control panel; define control-plane authentication or authorization; add a separate frontend deployment; change the API operations defined in RFC 0002.
+- **Non-Goals:** Design or implement a user interface or control panel; define control-plane authentication or authorization; add a separate frontend deployment; change the API operations defined in the [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) RFC.
 
 ## 3. Proposed Design
 
@@ -61,7 +61,7 @@ GET /health → 200 OK
 GET /ready  → 503 Service Unavailable
 ```
 
-The `/v1/*` namespace is the V1 public data-plane API. Its initial operations are those defined in RFC 0002, including `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, and `/v1/models`.
+The `/v1/*` namespace is the V1 public data-plane API. Its initial operations are those defined in the [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) RFC, including `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, and `/v1/models`.
 
 The reserved `/admin/v1/*` namespace is for future configuration and operational APIs, such as provider, model, key, policy, and user management. It must use distinct authentication and authorization from the data plane and must not call provider clients, storage implementations, or gateway internals directly.
 
