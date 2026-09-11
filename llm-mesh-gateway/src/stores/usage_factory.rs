@@ -54,22 +54,22 @@ impl FromStr for UsageStoreType {
 
 /// Selects and constructs the usage store configured for this deployment.
 #[allow(clippy::question_mark)] // Keep error propagation explicit in the store factory.
-pub fn default_usage_store() -> Result<Arc<dyn UsageStore>, UsageStoreBuildError> {
+pub async fn default_usage_store() -> Result<Arc<dyn UsageStore>, UsageStoreBuildError> {
     let store_type = match UsageStoreType::from_env() {
         Ok(store_type) => store_type,
         Err(error) => return Err(error),
     };
     info!(store_type = store_type.as_str(), "selected usage store");
 
-    build_usage_store(store_type)
+    build_usage_store(store_type).await
 }
 
 /// Constructs the selected usage store implementation.
-pub fn build_usage_store(
+pub async fn build_usage_store(
     store_type: UsageStoreType,
 ) -> Result<Arc<dyn UsageStore>, UsageStoreBuildError> {
     match store_type {
-        UsageStoreType::Redis => match RedisUsageStore::new() {
+        UsageStoreType::Redis => match RedisUsageStore::new().await {
             Ok(store) => Ok(Arc::new(store)),
             Err(error) => Err(UsageStoreBuildError::Redis(error)),
         },
