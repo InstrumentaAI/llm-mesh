@@ -1,5 +1,5 @@
 mod chat_completion;
-mod error;
+mod chat_completion_error;
 
 pub use chat_completion::{ChatCompletionRequest, ChatCompletionResponse};
-pub use error::ChatCompletionApiError;
+pub use chat_completion_error::ChatCompletionApiError;
