@@ -4,8 +4,8 @@ This directory contains Request for Comments (RFC) documents for architectural d
 
 ## Index
 
-| RFC | Start Date | Title | Status | Description |
-|-----|------------|-------|--------|-------------|
+| Start Date | Title | Status | Description |
+|------------|-------|--------|-------------|
 | 2026-07-28 | [llm-mesh Monorepo Structure](./2026-07-28-monorepo-structure.md) | Draft | Repository structure for the gateway, Python SDK, and test suite |
 | 2026-07-29 | [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) | Draft | Native Rust provider clients and a separate Python SDK |
 | 2026-08-01 | [Architecture Principles](./2026-08-01-architecture-principles.md) | Draft | Foundational service, API, configuration, and vocabulary decisions |

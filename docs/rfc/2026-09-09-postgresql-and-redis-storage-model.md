@@ -1,4 +1,4 @@
-# RFC 0005: PostgreSQL and Redis Storage Model
+# PostgreSQL and Redis Storage Model
 
 - **Start Date:** 2026-09-09
 - **Author(s):** TBD
@@ -15,7 +15,7 @@ Managed records use UUID primary keys and represent the current configuration. T
 
 ## 2. Motivation and Goals
 
-[RFC 2026-08-01 Architecture Principles](./2026-08-01-architecture-principles.md) establishes that the gateway enforces authentication, routing, budgets, rate limits, caching, policy, audit, and provider-key custody. [RFC 0004 Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) assigns durable managed state to PostgreSQL, short-lived operational state to Redis, and requires data-plane requests to use an in-memory snapshot instead of querying PostgreSQL.
+[Architecture Principles](./2026-08-01-architecture-principles.md) establishes that the gateway enforces authentication, routing, budgets, rate limits, caching, policy, audit, and provider-key custody. [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) assigns durable managed state to PostgreSQL, short-lived operational state to Redis, and requires data-plane requests to use an in-memory snapshot instead of querying PostgreSQL.
 
 Those RFCs establish storage responsibilities but do not define the concrete entities, fields, relationships, or Redis key layout. A shared storage model is needed before migrations, repositories, control-plane APIs, and data-plane state operations are implemented.
 
@@ -64,7 +64,7 @@ Redis is not an authority for providers, models, aliases, clients, credentials, 
 | `model_aliases` | Caller-facing aliases mapped to concrete models |
 | `clients` | Caller identity, client type, status, and API-key hash |
 | `client_tags` | Typed, multi-valued tags assigned to clients |
-| `client_model_permissions` | Per-client allow or deny rules for aliases and models |
+| `client_model_permissions` | Per-client allow or deny rules for concrete models |
 | `rate_limit_policies` | Durable rate-limit definitions |
 | `budget_policies` | Durable monetary budget definitions |
 | `inference_requests` | Durable request-level usage, cost, and outcome records |
@@ -155,7 +155,7 @@ Prices may be changed through the control plane at any time. Each provider attem
 
 ### 3.5 Model aliases — `model_aliases`
 
-[RFC 2026-08-01 Model Routing and Aliasing](./2026-08-01-model-routing-and-aliasing.md) defines aliases as global caller-facing names that resolve to one concrete provider model. Request-level fallback remains part of the inference request and is not stored in an alias.
+[Model Routing and Aliasing](./2026-08-01-model-routing-and-aliasing.md) defines aliases as global caller-facing names that resolve to one concrete provider model. Request-level fallback remains part of the inference request and is not stored in an alias.
 
 ```text
 model_aliases
@@ -219,16 +219,15 @@ Policy definitions remain durable in PostgreSQL; only their current counters bel
 ```text
 client_model_permissions
   client_id   UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE
-  alias_id    UUID NULL REFERENCES model_aliases(id) ON DELETE CASCADE
-  model_id    UUID NULL REFERENCES models(id) ON DELETE CASCADE
+  model_id    UUID NOT NULL REFERENCES models(id) ON DELETE CASCADE
   effect      TEXT NOT NULL
   created_at  TIMESTAMPTZ NOT NULL
   updated_at  TIMESTAMPTZ NOT NULL
 
-  CHECK (exactly one of alias_id or model_id is non-null)
-  UNIQUE (client_id, alias_id) WHERE alias_id IS NOT NULL
-  UNIQUE (client_id, model_id) WHERE model_id IS NOT NULL
+  PRIMARY KEY (client_id, model_id)
 ```
+
+Authorization is evaluated against the concrete `model_id` after resolving the caller's model name or alias. Permissions are never attached to an alias. If an alias is repointed, clients without explicit permission for the new target model are denied rather than silently gaining access to a more capable or expensive model.
 
 ```text
 rate_limit_policies
@@ -442,7 +441,7 @@ A Redis Stream may buffer completed request and provider-attempt events for asyn
 
 ### Current rows instead of configuration versions
 
-This RFC supersedes RFC 0004 only where RFC 0004 requires each configuration update to create and publish a complete configuration version. Current UUID-identified rows are simpler for the initial control plane. RFC 0004 remains authoritative for PostgreSQL ownership, configuration validation, asynchronous reload, immutable in-memory snapshots, last-known-good behavior, bootstrap configuration, and keeping PostgreSQL off the per-request path.
+This proposal supersedes [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) only where that proposal requires each configuration update to create and publish a complete configuration version. Current UUID-identified rows are simpler for the initial control plane. Gateway Configuration Management remains authoritative for PostgreSQL ownership, configuration validation, asynchronous reload, immutable in-memory snapshots, last-known-good behavior, bootstrap configuration, and keeping PostgreSQL off the per-request path.
 
 ### Model and pricing in one table
 
@@ -458,15 +457,15 @@ Storing tags as `JSONB` would simplify writes, but typed tag queries, uniqueness
 
 ### Redis for operational state only
 
-Making Redis authoritative for managed configuration would conflict with RFC 0004 and make expiration, eviction, and failover risks part of configuration correctness. PostgreSQL remains authoritative; Redis state is bounded and reconstructable where practical.
+Making Redis authoritative for managed configuration would conflict with [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) and make expiration, eviction, and failover risks part of configuration correctness. PostgreSQL remains authoritative; Redis state is bounded and reconstructable where practical.
 
 ## 6. Compatibility and Migration
 
 This RFC introduces a schema for functionality that is not yet implemented, so there is no production data migration. Database migrations should create PostgreSQL tables in dependency order: providers, models, aliases, clients, tags and policies, then usage and audit tables.
 
-Any prototype based on RFC 0004 configuration-version tables should migrate only its active configuration into the UUID-identified current tables and then remove version foreign keys after application code no longer reads them.
+Any prototype based on the configuration-version tables in [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) should migrate only its active configuration into the UUID-identified current tables and then remove version foreign keys after application code no longer reads them.
 
-The public `/v1/*` request formats defined by [RFC 0003 Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) do not change. Future `/admin/v1/*` APIs operate on UUID resources from this RFC.
+The public `/v1/*` request formats defined by [Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) do not change. Future `/admin/v1/*` APIs operate on UUID resources from this proposal.
 
 A deployment rollback must roll back application code and compatible migrations together. Destructive column or table removal should occur only in a later cleanup migration after the previous application version is no longer deployed.
 
