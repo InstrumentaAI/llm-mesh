@@ -2,26 +2,13 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use llm_mesh_gateway::{
+    app_state::AppState,
+    providers::default_provider,
+    routes::router,
+    services::{UsageService, default_authentication_service, default_policy_service},
+};
 use tower::ServiceExt;
-
-#[path = "../src/api/mod.rs"]
-mod api;
-#[path = "../src/app_state.rs"]
-mod app_state;
-#[path = "../src/health.rs"]
-mod health;
-#[path = "../src/readiness.rs"]
-mod readiness;
-#[path = "../src/routes.rs"]
-mod routes;
-#[path = "../src/services/mod.rs"]
-mod services;
-#[path = "../src/stores/mod.rs"]
-mod stores;
-
-use app_state::AppState;
-use routes::router;
-use services::{UsageService, default_authentication_service, default_policy_service};
 
 struct TestUsageService;
 
@@ -32,6 +19,7 @@ fn test_app_state() -> AppState {
         default_authentication_service(),
         default_policy_service(),
         std::sync::Arc::new(TestUsageService),
+        default_provider(),
     )
 }
 

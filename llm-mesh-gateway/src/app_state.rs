@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::providers::{Provider, default_provider};
 use crate::services::{
     AuthenticationService, PolicyService, UsageService, default_authentication_service,
     default_policy_service, default_usage_service,
@@ -16,6 +17,7 @@ pub struct AppState {
     authentication_service: Arc<dyn AuthenticationService>,
     policy_service: Arc<dyn PolicyService>,
     usage_service: Arc<dyn UsageService>,
+    provider: Arc<dyn Provider>,
 }
 
 #[allow(dead_code)] // Request middleware and handlers will consume these accessors in a later change.
@@ -31,6 +33,7 @@ impl AppState {
             default_authentication_service(),
             default_policy_service(),
             default_usage_service(usage_store),
+            default_provider(),
         ))
     }
 
@@ -39,11 +42,13 @@ impl AppState {
         authentication_service: Arc<dyn AuthenticationService>,
         policy_service: Arc<dyn PolicyService>,
         usage_service: Arc<dyn UsageService>,
+        provider: Arc<dyn Provider>,
     ) -> Self {
         Self {
             authentication_service,
             policy_service,
             usage_service,
+            provider,
         }
     }
 
@@ -60,5 +65,10 @@ impl AppState {
     /// Returns the service that accounts for and limits caller usage.
     pub fn usage_service(&self) -> &dyn UsageService {
         self.usage_service.as_ref()
+    }
+
+    /// Returns the provider used by the initial single-provider routing path.
+    pub fn provider(&self) -> &dyn Provider {
+        self.provider.as_ref()
     }
 }
