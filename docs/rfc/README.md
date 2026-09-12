@@ -4,6 +4,7 @@ This directory contains Request for Comments (RFC) documents for architectural d
 
 ## Index
 
+
 | Start Date | Title | Status | Description |
 |------------|-------|--------|-------------|
 | 2026-07-28 | [llm-mesh Monorepo Structure](./2026-07-28-monorepo-structure.md) | Draft | Repository structure for the gateway, Python SDK, and test suite |
@@ -13,6 +14,7 @@ This directory contains Request for Comments (RFC) documents for architectural d
 | 2026-08-04 | [Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) | Draft | V1 data-plane entry point with a reserved future control-plane namespace |
 | 2026-08-08 | [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) | Draft | V1 file-backed configuration and migration to control-plane-managed snapshots |
 | 2026-09-04 | [Provider Integration](./2026-09-04-provider-integration.md) | Draft | Common provider interface, internal types, OpenAI and Anthropic adapters, streaming, errors |
+| 2026-08-19 | [Portable Model Contracts](./2026-08-19-portable-model-contracts.md) | Draft | Project-scoped compatibility contracts for safe multi-model routing and fallback |
 
 ## RFC Process
 
