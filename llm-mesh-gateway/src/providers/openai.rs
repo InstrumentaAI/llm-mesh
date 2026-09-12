@@ -10,12 +10,6 @@ use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_OPENAI_TIMEOUT_SECONDS: u64 = 60;
 
-/// A model entry available through an OpenAI-compatible provider.
-#[derive(Clone, Debug)]
-pub struct ModelConfiguration {
-    pub name: String,
-}
-
 /// Gateway-controlled settings for the OpenAI provider.
 #[derive(Clone)]
 pub struct OpenAiProviderConfiguration {
@@ -23,7 +17,6 @@ pub struct OpenAiProviderConfiguration {
     pub api_version: Option<String>,
     pub api_key: String,
     pub deployment_id: Option<String>,
-    pub model_list: Option<Vec<ModelConfiguration>>,
     pub timeout: Duration,
 }
 
@@ -36,7 +29,6 @@ impl OpenAiProviderConfiguration {
             api_version: env::var("OPENAI_API_VERSION").ok(),
             api_key: env::var("OPENAI_API_KEY").unwrap_or_default(),
             deployment_id: env::var("OPENAI_DEPLOYMENT_ID").ok(),
-            model_list: None,
             timeout: Duration::from_secs(DEFAULT_OPENAI_TIMEOUT_SECONDS),
         }
     }
@@ -88,13 +80,6 @@ impl OpenAiProvider {
             ),
         }
     }
-
-    fn supports_model(&self, model: &str) -> bool {
-        self.configuration
-            .model_list
-            .as_ref()
-            .is_none_or(|models| models.iter().any(|configured| configured.name == model))
-    }
 }
 
 #[async_trait]
@@ -115,15 +100,6 @@ impl Provider for OpenAiProvider {
                 "OpenAI API key is not configured",
             ));
         }
-        if !self.supports_model(&request.model) {
-            return Err(ProviderError::new(
-                ProviderErrorKind::InvalidRequest,
-                self.name().as_str(),
-                None,
-                format!("model '{}' is not configured", request.model),
-            ));
-        }
-
         let timeout = request
             .timeout
             .as_ref()
