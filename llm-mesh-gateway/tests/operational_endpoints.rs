@@ -1,18 +1,29 @@
+use async_trait::async_trait;
 use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
 use llm_mesh_gateway::{
+    api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
     providers::default_provider,
     routes::router,
-    services::{UsageService, default_authentication_service, default_policy_service},
+    services::{UsageError, UsageService, default_authentication_service, default_policy_service},
 };
 use tower::ServiceExt;
 
 struct TestUsageService;
 
-impl UsageService for TestUsageService {}
+#[async_trait]
+impl UsageService for TestUsageService {
+    async fn track_chat_completion(
+        &self,
+        _request: &ChatCompletionRequest,
+        _response: &ChatCompletionResponse,
+    ) -> Result<(), UsageError> {
+        Ok(())
+    }
+}
 
 fn test_app_state() -> AppState {
     AppState::new(

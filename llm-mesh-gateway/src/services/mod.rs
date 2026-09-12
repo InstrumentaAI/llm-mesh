@@ -8,4 +8,4 @@ pub use authentication::{
     AuthenticationError, AuthenticationService, default_authentication_service,
 };
 pub use policy::{PolicyError, PolicyService, default_policy_service};
-pub use usage::{UsageService, default_usage_service};
+pub use usage::{UsageError, UsageService, default_usage_service};

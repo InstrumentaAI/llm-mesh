@@ -105,7 +105,7 @@ impl Provider for OpenAiProvider {
 
     async fn chat_completion(
         &self,
-        request: ChatCompletionRequest,
+        request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionResponse, ProviderError> {
         if self.configuration.api_key.trim().is_empty() {
             return Err(ProviderError::new(

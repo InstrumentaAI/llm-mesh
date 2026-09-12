@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::{
     providers::{ProviderError, ProviderErrorKind},
-    services::{AuthenticationError, PolicyError},
+    services::{AuthenticationError, PolicyError, UsageError},
 };
 
 /// Errors surfaced by the V1 chat-completions endpoint.
@@ -17,6 +17,7 @@ pub enum ChatCompletionApiError {
     Authentication(AuthenticationError),
     Policy(PolicyError),
     Provider(ProviderError),
+    Usage(UsageError),
 }
 
 #[derive(Serialize)]
@@ -60,6 +61,15 @@ impl ChatCompletionApiError {
                     message: error.to_string(),
                     kind: "invalid_request_error",
                     param: Some("model".to_owned()),
+                    code: None,
+                },
+            ),
+            Self::Usage(error) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ErrorDetail {
+                    message: error.to_string(),
+                    kind: "usage_error",
+                    param: None,
                     code: None,
                 },
             ),
@@ -119,5 +129,11 @@ impl From<PolicyError> for ChatCompletionApiError {
 impl From<ProviderError> for ChatCompletionApiError {
     fn from(error: ProviderError) -> Self {
         Self::Provider(error)
+    }
+}
+
+impl From<UsageError> for ChatCompletionApiError {
+    fn from(error: UsageError) -> Self {
+        Self::Usage(error)
     }
 }

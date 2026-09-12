@@ -8,14 +8,30 @@ use llm_mesh_gateway::{
     app_state::AppState,
     providers::{Provider, ProviderError, ProviderName},
     routes::router,
-    services::{UsageService, default_authentication_service, default_policy_service},
+    services::{UsageError, UsageService, default_authentication_service, default_policy_service},
 };
 use serde_json::json;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use tower::ServiceExt;
 
-struct TestUsageService;
+struct TestUsageService {
+    tracked: Arc<AtomicBool>,
+}
 
-impl UsageService for TestUsageService {}
+#[async_trait]
+impl UsageService for TestUsageService {
+    async fn track_chat_completion(
+        &self,
+        _request: &ChatCompletionRequest,
+        _response: &ChatCompletionResponse,
+    ) -> Result<(), UsageError> {
+        self.tracked.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+}
 
 struct TestProvider;
 
@@ -27,13 +43,13 @@ impl Provider for TestProvider {
 
     async fn chat_completion(
         &self,
-        request: ChatCompletionRequest,
+        request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionResponse, ProviderError> {
         Ok(ChatCompletionResponse {
             id: "chatcmpl-test".to_owned(),
             object: "chat.completion".to_owned(),
             created: 1_789_156_800,
-            model: request.model,
+            model: request.model.clone(),
             choices: vec![json!({
                 "index": 0,
                 "message": {"role": "assistant", "content": "hello"},
@@ -51,17 +67,23 @@ impl Provider for TestProvider {
     }
 }
 
-fn test_app_state() -> AppState {
-    AppState::new(
+fn test_app_state() -> (AppState, Arc<AtomicBool>) {
+    let tracked = Arc::new(AtomicBool::new(false));
+    let state = AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        std::sync::Arc::new(TestUsageService),
-        std::sync::Arc::new(TestProvider),
-    )
+        Arc::new(TestUsageService {
+            tracked: Arc::clone(&tracked),
+        }),
+        Arc::new(TestProvider),
+    );
+
+    (state, tracked)
 }
 
 #[tokio::test]
 async fn returns_provider_response() {
+    let (state, usage_tracked) = test_app_state();
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .body(Body::from(
@@ -72,9 +94,10 @@ async fn returns_provider_response() {
             .to_string(),
         ))
         .unwrap();
-    let response = router(test_app_state()).oneshot(request).await.unwrap();
+    let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
+    assert!(usage_tracked.load(Ordering::SeqCst));
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "chat.completion");

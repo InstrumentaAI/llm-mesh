@@ -40,7 +40,11 @@ async fn create(
         )));
     }
 
-    let response = state.provider().chat_completion(routed.request).await?;
+    let response = state.provider().chat_completion(&routed.request).await?;
+    state
+        .usage_service()
+        .track_chat_completion(&routed.request, &response)
+        .await?;
 
     Ok(Json(response))
 }

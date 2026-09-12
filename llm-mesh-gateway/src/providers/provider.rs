@@ -24,6 +24,6 @@ pub trait Provider: Send + Sync {
 
     async fn chat_completion(
         &self,
-        request: ChatCompletionRequest,
+        request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionResponse, ProviderError>;
 }
