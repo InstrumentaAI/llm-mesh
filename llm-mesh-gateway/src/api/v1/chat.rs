@@ -1,6 +1,7 @@
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
+    http::HeaderMap,
     routing::post,
 };
 
@@ -17,6 +18,7 @@ pub(super) fn router() -> Router<AppState> {
 ///
 async fn create(
     State(state): State<AppState>,
+    headers: HeaderMap,
     payload: Result<Json<ChatCompletionRequest>, JsonRejection>,
 ) -> Result<Json<ChatCompletionResponse>, ChatCompletionApiError> {
     let Json(request) =
@@ -25,9 +27,9 @@ async fn create(
         .validate()
         .map_err(ChatCompletionApiError::InvalidRequest)?;
 
-    let request = state
+    state
         .authentication_service()
-        .authenticate(request.into())
+        .authenticate(&headers)
         .await?;
     let routed = state.policy_service().route(request).await?;
 
@@ -40,5 +42,5 @@ async fn create(
 
     let response = state.provider().chat_completion(routed.request).await?;
 
-    Ok(Json(response.into()))
+    Ok(Json(response))
 }

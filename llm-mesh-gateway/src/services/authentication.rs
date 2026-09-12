@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use axum::http::HeaderMap;
 use thiserror::Error;
-
-use crate::providers::ProviderChatCompletionRequest;
 
 /// Failures produced while authenticating a data-plane caller.
 #[derive(Debug, Error)]
@@ -18,10 +17,7 @@ pub enum AuthenticationError {
 /// will validate gateway API keys against the current configuration snapshot.
 #[async_trait]
 pub trait AuthenticationService: Send + Sync {
-    async fn authenticate(
-        &self,
-        request: ProviderChatCompletionRequest,
-    ) -> Result<ProviderChatCompletionRequest, AuthenticationError>;
+    async fn authenticate(&self, headers: &HeaderMap) -> Result<(), AuthenticationError>;
 }
 
 /// Placeholder authentication implementation used until gateway API keys exist.
@@ -30,11 +26,8 @@ pub struct NoopAuthenticationService;
 
 #[async_trait]
 impl AuthenticationService for NoopAuthenticationService {
-    async fn authenticate(
-        &self,
-        request: ProviderChatCompletionRequest,
-    ) -> Result<ProviderChatCompletionRequest, AuthenticationError> {
-        Ok(request)
+    async fn authenticate(&self, _headers: &HeaderMap) -> Result<(), AuthenticationError> {
+        Ok(())
     }
 }
 

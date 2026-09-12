@@ -3,12 +3,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use thiserror::Error;
 
-use crate::providers::{ProviderChatCompletionRequest, ProviderName};
+use crate::{api::v1::models::ChatCompletionRequest, providers::ProviderName};
 
 /// A chat-completion request with its selected provider target.
 pub struct RoutedChatCompletionRequest {
     pub provider: ProviderName,
-    pub request: ProviderChatCompletionRequest,
+    pub request: ChatCompletionRequest,
 }
 
 /// Failures produced while evaluating request and routing policy.
@@ -26,7 +26,7 @@ pub enum PolicyError {
 pub trait PolicyService: Send + Sync {
     async fn route(
         &self,
-        request: ProviderChatCompletionRequest,
+        request: ChatCompletionRequest,
     ) -> Result<RoutedChatCompletionRequest, PolicyError>;
 }
 
@@ -38,7 +38,7 @@ pub struct NoopPolicyService;
 impl PolicyService for NoopPolicyService {
     async fn route(
         &self,
-        request: ProviderChatCompletionRequest,
+        request: ChatCompletionRequest,
     ) -> Result<RoutedChatCompletionRequest, PolicyError> {
         Ok(RoutedChatCompletionRequest {
             provider: ProviderName::OpenAi,

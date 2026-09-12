@@ -4,10 +4,8 @@ use async_trait::async_trait;
 use reqwest::{Client, StatusCode};
 use serde_json::Value;
 
-use super::{
-    Provider, ProviderChatCompletionRequest, ProviderChatCompletionResponse, ProviderError,
-    ProviderErrorKind, ProviderName,
-};
+use super::{Provider, ProviderError, ProviderErrorKind, ProviderName};
+use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_OPENAI_TIMEOUT_SECONDS: u64 = 60;
@@ -107,8 +105,8 @@ impl Provider for OpenAiProvider {
 
     async fn chat_completion(
         &self,
-        request: ProviderChatCompletionRequest,
-    ) -> Result<ProviderChatCompletionResponse, ProviderError> {
+        request: ChatCompletionRequest,
+    ) -> Result<ChatCompletionResponse, ProviderError> {
         if self.configuration.api_key.trim().is_empty() {
             return Err(ProviderError::new(
                 ProviderErrorKind::Authentication,

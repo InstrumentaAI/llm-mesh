@@ -1,11 +1,7 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-use crate::providers::{
-    ProviderChatCompletionRequest, ProviderChatCompletionResponse, ProviderTimeout,
-};
 
 /// V1 OpenAI-compatible chat-completion request.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -13,7 +9,7 @@ pub struct ChatCompletionRequest {
     pub model: String,
     #[serde(default)]
     pub messages: Vec<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing)]
     pub timeout: Option<Timeout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
@@ -133,39 +129,6 @@ impl ChatCompletionRequest {
     }
 }
 
-impl From<ChatCompletionRequest> for ProviderChatCompletionRequest {
-    fn from(request: ChatCompletionRequest) -> Self {
-        Self {
-            model: request.model,
-            messages: request.messages,
-            timeout: request.timeout.map(Into::into),
-            temperature: request.temperature,
-            top_p: request.top_p,
-            n: request.n,
-            stream: request.stream,
-            stream_options: request.stream_options,
-            stop: request.stop,
-            max_completion_tokens: request.max_completion_tokens,
-            max_tokens: request.max_tokens,
-            presence_penalty: request.presence_penalty,
-            frequency_penalty: request.frequency_penalty,
-            logit_bias: request.logit_bias,
-            user: request.user,
-            response_format: request.response_format,
-            seed: request.seed,
-            tools: request.tools,
-            tool_choice: request.tool_choice,
-            parallel_tool_calls: request.parallel_tool_calls,
-            logprobs: request.logprobs,
-            top_logprobs: request.top_logprobs,
-            safety_identifier: request.safety_identifier,
-            functions: request.functions,
-            function_call: request.function_call,
-            extra: request.extra,
-        }
-    }
-}
-
 /// A request-specific timeout expressed in seconds.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
@@ -181,13 +144,12 @@ impl Timeout {
             Self::Float(seconds) => seconds.is_finite() && *seconds > 0.0,
         }
     }
-}
 
-impl From<Timeout> for ProviderTimeout {
-    fn from(timeout: Timeout) -> Self {
-        match timeout {
-            Timeout::Integer(seconds) => Self::Integer(seconds),
-            Timeout::Float(seconds) => Self::Float(seconds),
+    /// Converts the request value into an HTTP client timeout.
+    pub fn duration(&self) -> Duration {
+        match self {
+            Self::Integer(seconds) => Duration::from_secs(*seconds),
+            Self::Float(seconds) => Duration::from_secs_f64(*seconds),
         }
     }
 }
@@ -208,20 +170,4 @@ pub struct ChatCompletionResponse {
     pub service_tier: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
-}
-
-impl From<ProviderChatCompletionResponse> for ChatCompletionResponse {
-    fn from(response: ProviderChatCompletionResponse) -> Self {
-        Self {
-            id: response.id,
-            object: response.object,
-            created: response.created,
-            model: response.model,
-            choices: response.choices,
-            usage: response.usage,
-            system_fingerprint: response.system_fingerprint,
-            service_tier: response.service_tier,
-            extra: response.extra,
-        }
-    }
 }

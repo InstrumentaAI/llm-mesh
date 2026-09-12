@@ -4,11 +4,9 @@ use axum::{
     http::{Request, StatusCode},
 };
 use llm_mesh_gateway::{
+    api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
-    providers::{
-        Provider, ProviderChatCompletionRequest, ProviderChatCompletionResponse, ProviderError,
-        ProviderName,
-    },
+    providers::{Provider, ProviderError, ProviderName},
     routes::router,
     services::{UsageService, default_authentication_service, default_policy_service},
 };
@@ -29,9 +27,9 @@ impl Provider for TestProvider {
 
     async fn chat_completion(
         &self,
-        request: ProviderChatCompletionRequest,
-    ) -> Result<ProviderChatCompletionResponse, ProviderError> {
-        Ok(ProviderChatCompletionResponse {
+        request: ChatCompletionRequest,
+    ) -> Result<ChatCompletionResponse, ProviderError> {
+        Ok(ChatCompletionResponse {
             id: "chatcmpl-test".to_owned(),
             object: "chat.completion".to_owned(),
             created: 1_789_156_800,
