@@ -1,4 +1,4 @@
-# RFC 0001: llm-mesh Monorepo Structure
+# RFC 2026-07-28-monorepo-structure — llm-mesh Monorepo Structure
 
 - **Start Date:** 2026-07-28
 - **Author(s):** TBD
@@ -36,7 +36,7 @@ llm-mesh/
 
 `llm-mesh-gateway` owns the Rust service, its Cargo manifest, service tests, and container definition. `llm-mesh-sdk/python` owns the Python package, examples, and SDK tests. `test-suite` tests the public gateway API and SDK-to-gateway flows; it must not rely on gateway internals.
 
-The gateway structure follows RFC 0002. The Python SDK communicates only through the versioned HTTP/SSE interface, which lets it be versioned and released independently.
+The gateway structure follows the [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) RFC. The Python SDK communicates only through the versioned HTTP/SSE interface, which lets it be versioned and released independently.
 
 ## 4. Drawbacks and Risks
 

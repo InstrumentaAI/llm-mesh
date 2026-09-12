@@ -8,9 +8,9 @@ use crate::app_state::AppState;
 
 /// Combines all V1 data-plane endpoint groups.
 pub fn router() -> Router<AppState> {
-    return Router::new()
+    Router::new()
         .merge(chat_router())
         .merge(completions_router())
         .merge(embeddings_router())
-        .merge(models_router());
+        .merge(models_router())
 }
