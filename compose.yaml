@@ -1,0 +1,112 @@
+name: llm-mesh
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-llm_mesh}
+      POSTGRES_USER: ${POSTGRES_USER:-llm_mesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-llm_mesh_local}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis-primary:
+    image: redis:7.4-alpine
+    command:
+      - redis-server
+      - --port
+      - "7000"
+      - --appendonly
+      - "yes"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-config-file
+      - /data/nodes.conf
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-hostname
+      - host.minikube.internal
+      - --cluster-announce-port
+      - "7000"
+      - --cluster-announce-bus-port
+      - "17000"
+      - --cluster-preferred-endpoint-type
+      - hostname
+    extra_hosts:
+      - "host.minikube.internal:host-gateway"
+    ports:
+      - "7000:7000"
+      - "17000:17000"
+    volumes:
+      - redis-primary-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "7000", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  redis-replica:
+    image: redis:7.4-alpine
+    command:
+      - redis-server
+      - --port
+      - "7001"
+      - --appendonly
+      - "yes"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-config-file
+      - /data/nodes.conf
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-hostname
+      - host.minikube.internal
+      - --cluster-announce-port
+      - "7001"
+      - --cluster-announce-bus-port
+      - "17001"
+      - --cluster-preferred-endpoint-type
+      - hostname
+    extra_hosts:
+      - "host.minikube.internal:host-gateway"
+    ports:
+      - "7001:7001"
+      - "17001:17001"
+    volumes:
+      - redis-replica-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "7001", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  redis-cluster-init:
+    image: redis:7.4-alpine
+    profiles:
+      - tools
+    depends_on:
+      redis-primary:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    extra_hosts:
+      - "host.minikube.internal:host-gateway"
+    volumes:
+      - ./deployment/local/redis/init-cluster.sh:/usr/local/bin/init-cluster:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/init-cluster"]
+    restart: "no"
+
+volumes:
+  postgres-data:
+  redis-primary-data:
+  redis-replica-data:
