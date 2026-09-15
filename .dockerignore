@@ -1,0 +1,51 @@
+# Version control and local tooling
+.git/
+.agents/
+.codex/
+.idea/
+.vscode/
+**/.DS_Store
+
+# Local configuration and secrets
+**/.env
+**/.env.*
+!**/.env.example
+**/.envrc
+**/.pypirc
+
+# Rust build artifacts
+**/target/
+**/*.rs.bk
+**/*.pdb
+**/*.dSYM/
+
+# Python build and cache artifacts
+**/__pycache__/
+**/*.py[codz]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.tox/
+**/.nox/
+**/.venv/
+**/venv/
+**/env/
+**/build/
+**/dist/
+**/*.egg-info/
+
+# Test, coverage, and documentation output
+**/.coverage
+**/.coverage.*
+**/coverage.xml
+**/htmlcov/
+**/site/
+**/docs/_build/
+
+# Runtime data and logs
+**/*.log
+**/*.pid
+**/*.rdb
+**/*.aof
+**/postgres-data/
+**/redis-data/

@@ -1,7 +1,8 @@
 mod chat;
 mod completions;
 mod embeddings;
-mod models;
+mod model_catalog;
+pub mod models;
 mod router;
 
-pub(crate) use router::router;
+pub use router::router;

@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+compose_file="${repository_root}/compose.yaml"
+chart_directory="${repository_root}/charts/llm-mesh-gateway"
+local_values="${chart_directory}/values-local.yaml"
+
+minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
+kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
+helm_release="${HELM_RELEASE:-llm-mesh-gateway}"
+gateway_image_repository="${GATEWAY_IMAGE_REPOSITORY:-llm-mesh-gateway}"
+gateway_image_tag="${GATEWAY_IMAGE_TAG:-dev}"
+gateway_image="${gateway_image_repository}:${gateway_image_tag}"
+
+require_command() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "Required command is not installed: $1" >&2
+    exit 1
+  fi
+}
+
+require_command docker
+require_command minikube
+require_command helm
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker is not running" >&2
+  exit 1
+fi
+
+echo "Starting PostgreSQL and Redis nodes"
+docker compose --file "$compose_file" up \
+  --detach \
+  --wait \
+  postgres redis-primary redis-replica
+
+echo "Initializing Redis Cluster"
+docker compose --file "$compose_file" run --rm redis-cluster-init
+
+echo "Building ${gateway_image}"
+docker build \
+  --file "${repository_root}/llm-mesh-gateway/Dockerfile" \
+  --tag "$gateway_image" \
+  "${repository_root}/llm-mesh-gateway"
+
+if ! minikube status --profile "$minikube_profile" >/dev/null 2>&1; then
+  echo "Starting Minikube profile ${minikube_profile}"
+  minikube start --profile "$minikube_profile" --driver docker
+fi
+
+echo "Loading ${gateway_image} into Minikube"
+minikube image load "$gateway_image" --profile "$minikube_profile"
+
+echo "Installing gateway Helm release"
+helm --kube-context "$minikube_profile" upgrade --install "$helm_release" "$chart_directory" \
+  --namespace "$kubernetes_namespace" \
+  --create-namespace \
+  --values "$local_values" \
+  --set-string "image.repository=${gateway_image_repository}" \
+  --set-string "image.tag=${gateway_image_tag}" \
+  --wait \
+  --timeout 2m
+
+echo "Gateway is ready"
+echo "Run the following command to open it:"
+echo "minikube service ${helm_release} --profile ${minikube_profile} --namespace ${kubernetes_namespace}"

@@ -1,37 +1,36 @@
+use async_trait::async_trait;
 use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use llm_mesh_gateway::{
+    api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
+    app_state::AppState,
+    providers::default_provider,
+    routes::router,
+    services::{UsageError, UsageService, default_authentication_service, default_policy_service},
+};
 use tower::ServiceExt;
-
-#[path = "../src/api/mod.rs"]
-mod api;
-#[path = "../src/app_state.rs"]
-mod app_state;
-#[path = "../src/health.rs"]
-mod health;
-#[path = "../src/readiness.rs"]
-mod readiness;
-#[path = "../src/routes.rs"]
-mod routes;
-#[path = "../src/services/mod.rs"]
-mod services;
-#[path = "../src/stores/mod.rs"]
-mod stores;
-
-use app_state::AppState;
-use routes::router;
-use services::{UsageService, default_authentication_service, default_policy_service};
 
 struct TestUsageService;
 
-impl UsageService for TestUsageService {}
+#[async_trait]
+impl UsageService for TestUsageService {
+    async fn track_chat_completion(
+        &self,
+        _request: &ChatCompletionRequest,
+        _response: &ChatCompletionResponse,
+    ) -> Result<(), UsageError> {
+        Ok(())
+    }
+}
 
 fn test_app_state() -> AppState {
     AppState::new(
         default_authentication_service(),
         default_policy_service(),
         std::sync::Arc::new(TestUsageService),
+        default_provider(),
     )
 }
 

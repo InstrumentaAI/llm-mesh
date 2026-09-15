@@ -1,17 +1,10 @@
-mod api;
-mod app_state;
-mod constant;
-mod health;
-mod readiness;
-mod routes;
-mod services;
-mod stores;
-
 use std::net::SocketAddr;
 
-use app_state::AppState;
-use constant::{DEFAULT_HOST, DEFAULT_PORT};
-use routes::router;
+use llm_mesh_gateway::{
+    app_state::AppState,
+    constant::{DEFAULT_HOST, DEFAULT_PORT},
+    routes::router,
+};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
