@@ -9,11 +9,12 @@ This directory contains Request for Comments (RFC) documents for architectural d
 | 2026-07-28 | [llm-mesh Monorepo Structure](./2026-07-28-monorepo-structure.md) | Draft | Repository structure for the gateway, Python SDK, and test suite |
 | 2026-07-29 | [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) | Draft | Native Rust provider clients and a separate Python SDK |
 | 2026-08-01 | [Architecture Principles](./2026-08-01-architecture-principles.md) | Draft | Foundational service, API, configuration, and vocabulary decisions |
-| 2026-08-01 | [Model Routing and Aliasing](./2026-08-01-model-routing-and-aliasing.md) | Draft | Model name resolution, aliasing, and static request-driven fallback |
-| 2026-08-04 | [Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) | Draft | V1 data-plane entry point with a reserved future control-plane namespace |
+| 2026-08-01 | [Model Routing and Aliasing](./2026-08-01-model-routing-and-aliasing.md) | Draft | Raw model resolution, stable aliases, and caller-directed fallback routing |
 | 2026-08-08 | [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) | Draft | V1 file-backed configuration and migration to control-plane-managed snapshots |
+| 2026-09-09 | [PostgreSQL and Redis Storage Model](./2026-09-09-postgresql-and-redis-storage-model.md) | Draft | Durable PostgreSQL entities and transient Redis data-plane state |
+| 2026-08-04 | [Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) | Draft | V1 data-plane entry point with a reserved future control-plane namespace |
+n
 | 2026-09-04 | [Provider Integration](./2026-09-04-provider-integration.md) | Draft | Common provider interface, internal types, OpenAI and Anthropic adapters, streaming, errors |
-
 ## RFC Process
 
 1. **Draft** - Proposal is open for discussion
