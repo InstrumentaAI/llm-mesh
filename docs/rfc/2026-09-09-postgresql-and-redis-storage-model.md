@@ -174,18 +174,18 @@ A client is a caller application or service. Client identity and its single acti
 
 ```text
 clients
-  id                  UUID PRIMARY KEY
-  name                TEXT NOT NULL UNIQUE
-  display_name        TEXT NULL
-  client_type         TEXT NOT NULL
-  status              TEXT NOT NULL
-  api_key_hash        BYTEA NOT NULL UNIQUE
-  expires_at          TIMESTAMPTZ NULL
-  revoked_at          TIMESTAMPTZ NULL
-  last_used_at        TIMESTAMPTZ NULL
-  metadata            JSONB NOT NULL DEFAULT '{}'
-  created_at          TIMESTAMPTZ NOT NULL
-  updated_at          TIMESTAMPTZ NOT NULL
+  id                          UUID PRIMARY KEY
+  name                        TEXT NOT NULL UNIQUE
+  display_name                TEXT NULL
+  client_type                 TEXT NOT NULL
+  status                      TEXT NOT NULL
+  client_api_key_hash         BYTEA NOT NULL UNIQUE
+  expires_at                  TIMESTAMPTZ NULL
+  revoked_at                  TIMESTAMPTZ NULL
+  last_used_at                TIMESTAMPTZ NULL
+  metadata                    JSONB NOT NULL DEFAULT '{}'
+  created_at                  TIMESTAMPTZ NOT NULL
+  updated_at                  TIMESTAMPTZ NOT NULL
 ```
 
 `client_type` distinguishes caller categories used by administration and policy, initially `service`, `user`, and `automation`. The allowed set can expand through a migration when another semantic type is required.
