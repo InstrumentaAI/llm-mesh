@@ -1,0 +1,9 @@
+Gateway service: {{ include "llm-mesh-gateway.fullname" . }}
+
+{{- if eq .Values.service.type "NodePort" }}
+For Minikube, open the service with:
+  minikube service {{ include "llm-mesh-gateway.fullname" . }} --namespace {{ .Release.Namespace }}
+{{- else }}
+Forward the gateway locally with:
+  kubectl port-forward --namespace {{ .Release.Namespace }} service/{{ include "llm-mesh-gateway.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}

@@ -1,0 +1,11 @@
+image:
+  repository: llm-mesh-gateway
+  pullPolicy: Never
+  tag: dev
+
+service:
+  type: NodePort
+  nodePort: 30080
+
+redis:
+  clusterNodes: redis://host.minikube.internal:7002,redis://host.minikube.internal:7001
