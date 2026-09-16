@@ -9,7 +9,7 @@ use llm_mesh_gateway::{
     providers::{Provider, ProviderError, ProviderName},
     routes::router,
     services::{
-        ApiKeyAuthenticationService, ClientApiKeyDigest, ClientAuthenticationRecord,
+        ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, UsageError,
         UsageService, default_policy_service,
     },
@@ -20,6 +20,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use tower::ServiceExt;
+use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 
@@ -76,9 +77,9 @@ impl Provider for TestProvider {
 fn test_app_state() -> (AppState, Arc<AtomicBool>) {
     let tracked = Arc::new(AtomicBool::new(false));
     let identities = ClientIdentitySnapshot::new([(
-        ClientApiKeyDigest::from_api_key(TEST_API_KEY),
+        ClientApiKeyHash::from_api_key(TEST_API_KEY),
         ClientAuthenticationRecord {
-            id: "client-test".to_owned(),
+            id: Uuid::from_u128(1),
             name: "test-client".to_owned(),
             client_type: "service".to_owned(),
             status: ClientStatus::Active,

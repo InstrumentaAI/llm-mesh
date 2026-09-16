@@ -6,8 +6,9 @@ mod usage;
 
 pub use authentication::{
     ApiKeyAuthenticationService, AuthenticatedClient, AuthenticationError, AuthenticationService,
-    ClientApiKeyDigest, ClientAuthenticationRecord, ClientIdentityProvider, ClientIdentitySnapshot,
-    ClientStatus, InMemoryClientIdentityProvider, default_authentication_service,
+    ClientApiKeyHash, ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
+    ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
+    default_authentication_service,
 };
 pub use policy::{PolicyError, PolicyService, default_policy_service};
 pub use usage::{UsageError, UsageService, default_usage_service};

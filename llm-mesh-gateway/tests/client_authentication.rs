@@ -14,15 +14,17 @@ use llm_mesh_gateway::{
     providers::default_provider,
     routes::router,
     services::{
-        ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyDigest,
-        ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
+        ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
+        ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
         InMemoryClientIdentityProvider, UsageError, UsageService, default_policy_service,
     },
 };
 use serde_json::Value;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 const VALID_API_KEY: &str = "llm_mesh_valid_test_key";
+const CLIENT_ID: Uuid = Uuid::from_u128(1);
 
 struct TestUsageService;
 
@@ -39,7 +41,7 @@ impl UsageService for TestUsageService {
 
 fn client(status: ClientStatus) -> ClientAuthenticationRecord {
     ClientAuthenticationRecord {
-        id: "client-123".to_owned(),
+        id: CLIENT_ID,
         name: "payments-service".to_owned(),
         client_type: "service".to_owned(),
         status,
@@ -52,8 +54,7 @@ fn authentication_service(
     api_key: &str,
     record: ClientAuthenticationRecord,
 ) -> ApiKeyAuthenticationService {
-    let snapshot =
-        ClientIdentitySnapshot::new([(ClientApiKeyDigest::from_api_key(api_key), record)]);
+    let snapshot = ClientIdentitySnapshot::new([(ClientApiKeyHash::from_api_key(api_key), record)]);
     ApiKeyAuthenticationService::new(Arc::new(InMemoryClientIdentityProvider::new(snapshot)))
 }
 
@@ -84,9 +85,18 @@ async fn authenticates_an_active_client_and_returns_its_identity() {
         .await
         .unwrap();
 
-    assert_eq!(authenticated.id, "client-123");
+    assert_eq!(authenticated.id, CLIENT_ID);
     assert_eq!(authenticated.name, "payments-service");
     assert_eq!(authenticated.client_type, "service");
+}
+
+#[test]
+fn validates_api_key_hashes_loaded_from_storage() {
+    assert!(ClientApiKeyHash::try_from(vec![7; 32]).is_ok());
+    assert_eq!(
+        ClientApiKeyHash::try_from(vec![7; 31]).unwrap_err(),
+        ClientApiKeyHashError::InvalidLength { actual: 31 }
+    );
 }
 
 #[tokio::test]

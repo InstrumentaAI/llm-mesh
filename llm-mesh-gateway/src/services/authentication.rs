@@ -8,25 +8,36 @@ use async_trait::async_trait;
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use uuid::Uuid;
 
-/// The fixed-length digest stored for a client API key.
+/// The fixed-length SHA-256 hash stored for a client API key.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct ClientApiKeyDigest([u8; 32]);
+pub struct ClientApiKeyHash([u8; 32]);
 
-impl ClientApiKeyDigest {
+impl ClientApiKeyHash {
     /// Hashes a plaintext client API key for lookup in an identity snapshot.
     pub fn from_api_key(api_key: &str) -> Self {
         Self(Sha256::digest(api_key.as_bytes()).into())
     }
+}
 
-    /// Constructs a digest loaded from durable storage.
-    pub fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
+/// Invalid client API-key hash data loaded through a storage boundary.
+#[derive(Debug, Error, Eq, PartialEq)]
+pub enum ClientApiKeyHashError {
+    #[error("client API key hash must contain exactly 32 bytes, received {actual}")]
+    InvalidLength { actual: usize },
+}
 
-    /// Returns the digest bytes used by the storage boundary.
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
+impl TryFrom<Vec<u8>> for ClientApiKeyHash {
+    type Error = ClientApiKeyHashError;
+
+    fn try_from(bytes: Vec<u8>) -> Result<Self, Self::Error> {
+        let actual = bytes.len();
+        let hash = bytes
+            .try_into()
+            .map_err(|_| ClientApiKeyHashError::InvalidLength { actual })?;
+
+        Ok(Self(hash))
     }
 }
 
@@ -37,10 +48,24 @@ pub enum ClientStatus {
     Disabled,
 }
 
-/// Compact client data retained in the authentication snapshot.
+/// Client authentication data loaded from PostgreSQL and stored in the in-memory snapshot.
+///
+/// For example, one snapshot entry maps a stored API-key hash to this record:
+///
+/// ```text
+/// ClientApiKeyHash(...)
+///     -> ClientAuthenticationRecord {
+///            id: 550e8400-e29b-41d4-a716-446655440000,
+///            name: "payments-service",
+///            client_type: "service",
+///            status: Active,
+///            expires_at: None,
+///            revoked_at: None,
+///        }
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClientAuthenticationRecord {
-    pub id: String,
+    pub id: Uuid,
     pub name: String,
     pub client_type: String,
     pub status: ClientStatus,
@@ -48,10 +73,21 @@ pub struct ClientAuthenticationRecord {
     pub revoked_at: Option<SystemTime>,
 }
 
-/// Verified identity made available to downstream request processing.
+/// Client identity shared with downstream request processing after successful authentication.
+///
+/// For example, after the API key above is validated, middleware attaches this identity to the
+/// request for policy, usage, budget, and audit processing:
+///
+/// ```text
+/// AuthenticatedClient {
+///     id: 550e8400-e29b-41d4-a716-446655440000,
+///     name: "payments-service",
+///     client_type: "service",
+/// }
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuthenticatedClient {
-    pub id: String,
+    pub id: Uuid,
     pub name: String,
     pub client_type: String,
 }
@@ -59,7 +95,7 @@ pub struct AuthenticatedClient {
 impl From<&ClientAuthenticationRecord> for AuthenticatedClient {
     fn from(record: &ClientAuthenticationRecord) -> Self {
         Self {
-            id: record.id.clone(),
+            id: record.id,
             name: record.name.clone(),
             client_type: record.client_type.clone(),
         }
@@ -69,24 +105,21 @@ impl From<&ClientAuthenticationRecord> for AuthenticatedClient {
 /// Immutable client identities consumed by the data-plane authentication path.
 #[derive(Default)]
 pub struct ClientIdentitySnapshot {
-    clients_by_api_key: HashMap<ClientApiKeyDigest, ClientAuthenticationRecord>,
+    clients_by_api_key_hash: HashMap<ClientApiKeyHash, ClientAuthenticationRecord>,
 }
 
 impl ClientIdentitySnapshot {
-    /// Creates a snapshot from API-key digests and compact client records.
+    /// Creates a snapshot from API-key hashes and compact client records.
     pub fn new(
-        clients: impl IntoIterator<Item = (ClientApiKeyDigest, ClientAuthenticationRecord)>,
+        clients: impl IntoIterator<Item = (ClientApiKeyHash, ClientAuthenticationRecord)>,
     ) -> Self {
         Self {
-            clients_by_api_key: clients.into_iter().collect(),
+            clients_by_api_key_hash: clients.into_iter().collect(),
         }
     }
 
-    fn client_for_digest(
-        &self,
-        digest: &ClientApiKeyDigest,
-    ) -> Option<&ClientAuthenticationRecord> {
-        self.clients_by_api_key.get(digest)
+    fn client_for_hash(&self, hash: &ClientApiKeyHash) -> Option<&ClientAuthenticationRecord> {
+        self.clients_by_api_key_hash.get(hash)
     }
 }
 
@@ -95,7 +128,10 @@ pub trait ClientIdentityProvider: Send + Sync {
     fn current_identities(&self) -> Arc<ClientIdentitySnapshot>;
 }
 
-/// In-process snapshot provider used until the configuration worker is added.
+/// Holds the current immutable client-identity snapshot in memory.
+///
+/// The configuration worker replaces this snapshot after loading and validating client records
+/// from PostgreSQL. Authentication requests read the snapshot without querying PostgreSQL.
 pub struct InMemoryClientIdentityProvider {
     current: RwLock<Arc<ClientIdentitySnapshot>>,
 }
@@ -188,10 +224,10 @@ impl AuthenticationService for ApiKeyAuthenticationService {
         headers: &HeaderMap,
     ) -> Result<AuthenticatedClient, AuthenticationError> {
         let token = Self::bearer_token(headers)?;
-        let digest = ClientApiKeyDigest::from_api_key(token);
+        let hash = ClientApiKeyHash::from_api_key(token);
         let identities = self.identity_provider.current_identities();
         let client = identities
-            .client_for_digest(&digest)
+            .client_for_hash(&hash)
             .ok_or(AuthenticationError::InvalidCredentials)?;
         let now = SystemTime::now();
 

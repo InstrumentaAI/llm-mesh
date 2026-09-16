@@ -15,6 +15,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = "1"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
