@@ -15,8 +15,9 @@ use llm_mesh_gateway::{
     routes::router,
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
-        ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
-        InMemoryClientIdentityProvider, UsageError, UsageService, default_policy_service,
+        ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
+        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, UsageError,
+        UsageService, default_policy_service,
     },
 };
 use serde_json::Value;
@@ -96,6 +97,40 @@ fn validates_api_key_hashes_loaded_from_storage() {
     assert_eq!(
         ClientApiKeyHash::try_from(vec![7; 31]).unwrap_err(),
         ClientApiKeyHashError::InvalidLength { actual: 31 }
+    );
+}
+
+#[tokio::test]
+async fn atomically_replaces_the_client_identity_snapshot() {
+    let original_key = "original-key";
+    let replacement_key = "replacement-key";
+    let provider = Arc::new(InMemoryClientIdentityProvider::new(
+        ClientIdentitySnapshot::new([(
+            ClientApiKeyHash::from_api_key(original_key),
+            client(ClientStatus::Active),
+        )]),
+    ));
+    let original_snapshot = provider.current_identities();
+    let service = ApiKeyAuthenticationService::new(provider.clone());
+
+    provider.replace(ClientIdentitySnapshot::new([(
+        ClientApiKeyHash::from_api_key(replacement_key),
+        client(ClientStatus::Active),
+    )]));
+
+    let replacement_snapshot = provider.current_identities();
+    assert!(!Arc::ptr_eq(&original_snapshot, &replacement_snapshot));
+    assert!(
+        service
+            .authenticate(&bearer_headers(original_key))
+            .await
+            .is_err()
+    );
+    assert!(
+        service
+            .authenticate(&bearer_headers(replacement_key))
+            .await
+            .is_ok()
     );
 }
 

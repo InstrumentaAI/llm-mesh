@@ -1,9 +1,6 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
-    time::SystemTime,
-};
+use std::{collections::HashMap, sync::Arc, time::SystemTime};
 
+use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use sha2::{Digest, Sha256};
@@ -133,32 +130,25 @@ pub trait ClientIdentityProvider: Send + Sync {
 /// The configuration worker replaces this snapshot after loading and validating client records
 /// from PostgreSQL. Authentication requests read the snapshot without querying PostgreSQL.
 pub struct InMemoryClientIdentityProvider {
-    current: RwLock<Arc<ClientIdentitySnapshot>>,
+    current: ArcSwap<ClientIdentitySnapshot>,
 }
 
 impl InMemoryClientIdentityProvider {
     pub fn new(snapshot: ClientIdentitySnapshot) -> Self {
         Self {
-            current: RwLock::new(Arc::new(snapshot)),
+            current: ArcSwap::from_pointee(snapshot),
         }
     }
 
     /// Replaces the active snapshot while in-flight requests retain the old one.
     pub fn replace(&self, snapshot: ClientIdentitySnapshot) {
-        let mut current = self
-            .current
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *current = Arc::new(snapshot);
+        self.current.store(Arc::new(snapshot));
     }
 }
 
 impl ClientIdentityProvider for InMemoryClientIdentityProvider {
     fn current_identities(&self) -> Arc<ClientIdentitySnapshot> {
-        self.current
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.current.load_full()
     }
 }
 
