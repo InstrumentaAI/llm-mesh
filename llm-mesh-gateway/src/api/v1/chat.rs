@@ -1,11 +1,10 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
-    http::HeaderMap,
     routing::post,
 };
 
-use crate::app_state::AppState;
+use crate::{app_state::AppState, services::AuthenticatedClient};
 
 use super::models::{ChatCompletionApiError, ChatCompletionRequest, ChatCompletionResponse};
 
@@ -18,7 +17,7 @@ pub(super) fn router() -> Router<AppState> {
 ///
 async fn create(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Extension(_client): Extension<AuthenticatedClient>,
     payload: Result<Json<ChatCompletionRequest>, JsonRejection>,
 ) -> Result<Json<ChatCompletionResponse>, ChatCompletionApiError> {
     let Json(request) =
@@ -27,10 +26,6 @@ async fn create(
         .validate()
         .map_err(ChatCompletionApiError::InvalidRequest)?;
 
-    state
-        .authentication_service()
-        .authenticate(&headers)
-        .await?;
     let routed = state.policy_service().route(request).await?;
 
     if state.provider().name() != routed.provider {

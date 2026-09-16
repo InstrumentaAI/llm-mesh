@@ -8,7 +8,11 @@ use llm_mesh_gateway::{
     app_state::AppState,
     providers::{Provider, ProviderError, ProviderName},
     routes::router,
-    services::{UsageError, UsageService, default_authentication_service, default_policy_service},
+    services::{
+        ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
+        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, UsageError,
+        UsageService, default_policy_service,
+    },
 };
 use serde_json::json;
 use std::sync::{
@@ -16,6 +20,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use tower::ServiceExt;
+use uuid::Uuid;
+
+const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 
 struct TestUsageService {
     tracked: Arc<AtomicBool>,
@@ -69,8 +76,20 @@ impl Provider for TestProvider {
 
 fn test_app_state() -> (AppState, Arc<AtomicBool>) {
     let tracked = Arc::new(AtomicBool::new(false));
+    let identities = ClientIdentitySnapshot::new([(
+        ClientApiKeyHash::from_api_key(TEST_API_KEY),
+        ClientAuthenticationRecord {
+            id: Uuid::from_u128(1),
+            name: "test-client".to_owned(),
+            client_type: "service".to_owned(),
+            status: ClientStatus::Active,
+            expires_at: None,
+            revoked_at: None,
+        },
+    )]);
+    let identity_provider = Arc::new(InMemoryClientIdentityProvider::new(identities));
     let state = AppState::new(
-        default_authentication_service(),
+        Arc::new(ApiKeyAuthenticationService::new(identity_provider)),
         default_policy_service(),
         Arc::new(TestUsageService {
             tracked: Arc::clone(&tracked),
@@ -86,6 +105,7 @@ async fn returns_provider_response() {
     let (state, usage_tracked) = test_app_state();
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
         .body(Body::from(
             json!({
                 "model": "gpt-4o-mini",
