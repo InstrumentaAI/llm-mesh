@@ -20,7 +20,7 @@ pub struct RoutedChatCompletionRequest {
     pub provider: ProviderName,
     pub request: ChatCompletionRequest,
     /// Fallback targets resolved in order; not yet executed on failure.
-    pub fallback: Vec<RouteTarget>,
+    pub model_fallbacks: Vec<RouteTarget>,
 }
 
 /// Failures produced while evaluating request and routing policy.
@@ -42,10 +42,10 @@ pub trait PolicyService: Send + Sync {
     ) -> Result<RoutedChatCompletionRequest, PolicyError>;
 }
 
-/// Resolves a request's `model` and `fallback` names against the current
-/// model-routing snapshot, per the model-routing-and-aliasing RFC.
+/// Resolves a request's `model` and `model_fallbacks` names against the
+/// current model-routing snapshot, per the model-routing-and-aliasing RFC.
 ///
-/// Resolution only: this does not retry across `fallback` targets on
+/// Resolution only: this does not retry across `model_fallbacks` targets on
 /// failure, which the RFC assigns to the gateway's retry/failover policy.
 pub struct ModelRoutingPolicyService {
     routing_provider: Arc<dyn ModelRoutingProvider>,
@@ -77,8 +77,8 @@ impl PolicyService for ModelRoutingPolicyService {
         let snapshot = self.routing_provider.current_routes();
 
         let primary = Self::resolve(&snapshot, &request.model);
-        let fallback = request
-            .fallback
+        let model_fallbacks = request
+            .model_fallbacks
             .iter()
             .map(|name| Self::resolve(&snapshot, name))
             .collect();
@@ -88,7 +88,7 @@ impl PolicyService for ModelRoutingPolicyService {
         Ok(RoutedChatCompletionRequest {
             provider: primary.provider,
             request,
-            fallback,
+            model_fallbacks,
         })
     }
 }

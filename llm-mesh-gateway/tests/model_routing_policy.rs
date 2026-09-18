@@ -7,11 +7,11 @@ use llm_mesh_gateway::services::{
 use serde_json::json;
 use std::sync::Arc;
 
-fn request(model: &str, fallback: Vec<&str>) -> ChatCompletionRequest {
+fn request(model: &str, model_fallbacks: Vec<&str>) -> ChatCompletionRequest {
     serde_json::from_value(json!({
         "model": model,
         "messages": [{"role": "user", "content": "hello"}],
-        "fallback": fallback,
+        "model_fallbacks": model_fallbacks,
     }))
     .unwrap()
 }
@@ -57,7 +57,7 @@ async fn treats_a_non_aliased_name_as_raw_passthrough() {
 }
 
 #[tokio::test]
-async fn resolves_fallback_names_in_order_without_executing_them() {
+async fn resolves_model_fallbacks_in_order_without_executing_them() {
     let policy = policy_service_with_alias(
         "openai-small",
         RouteTarget {
@@ -72,7 +72,7 @@ async fn resolves_fallback_names_in_order_without_executing_them() {
         .unwrap();
 
     assert_eq!(
-        routed.fallback,
+        routed.model_fallbacks,
         vec![
             RouteTarget {
                 provider: ProviderName::OpenAi,

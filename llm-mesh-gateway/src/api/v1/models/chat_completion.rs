@@ -13,7 +13,7 @@ pub struct ChatCompletionRequest {
     pub timeout: Option<Timeout>,
     /// Alias or raw model names tried, in order, if the primary target fails.
     #[serde(default, skip_serializing)]
-    pub fallback: Vec<String>,
+    pub model_fallbacks: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
