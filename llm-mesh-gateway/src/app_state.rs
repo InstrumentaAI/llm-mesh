@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use crate::providers::{Provider, default_provider};
 use crate::services::{
-    AuthenticationService, PolicyService, UsageService, default_authentication_service,
-    default_policy_service, default_usage_service,
+    ApiKeyAuthenticationService, AuthenticationService, ClientIdentityView, GatewaySnapshot,
+    GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider, ModelRoutingPolicyService,
+    ModelRoutingView, PolicyService, UsageService, default_usage_service,
 };
 use crate::stores::{UsageStoreBuildError, default_usage_store};
 
@@ -29,9 +30,25 @@ impl AppState {
             Err(error) => return Err(error),
         };
 
+        // Clients and routing share one snapshot so a configuration reload
+        // never leaves a request observing one domain from a newer version
+        // than the other. Both are empty until the configuration worker
+        // exists; authentication is fail-closed, and routing is raw
+        // passthrough for every model name.
+        let snapshot_provider: Arc<dyn GatewaySnapshotProvider> =
+            Arc::new(InMemoryGatewaySnapshotProvider::new(
+                GatewaySnapshot::default(),
+            ));
+        let authentication_service = Arc::new(ApiKeyAuthenticationService::new(Arc::new(
+            ClientIdentityView::new(snapshot_provider.clone()),
+        )));
+        let policy_service = Arc::new(ModelRoutingPolicyService::new(Arc::new(
+            ModelRoutingView::new(snapshot_provider),
+        )));
+
         Ok(Self::new(
-            default_authentication_service(),
-            default_policy_service(),
+            authentication_service,
+            policy_service,
             default_usage_service(usage_store),
             default_provider(),
         ))

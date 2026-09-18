@@ -3,6 +3,7 @@
 mod authentication;
 mod policy;
 mod routing;
+mod snapshot;
 mod usage;
 
 pub use authentication::{
@@ -17,5 +18,9 @@ pub use policy::{
 };
 pub use routing::{
     InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot, RouteTarget,
+};
+pub use snapshot::{
+    ClientIdentityView, GatewaySnapshot, GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider,
+    ModelRoutingView,
 };
 pub use usage::{UsageError, UsageService, default_usage_service};
