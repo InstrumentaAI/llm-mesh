@@ -38,6 +38,10 @@ impl UsageService for TestUsageService {
         self.tracked.store(true, Ordering::SeqCst);
         Ok(())
     }
+
+    async fn check_readiness(&self) -> Result<(), UsageError> {
+        Ok(())
+    }
 }
 
 struct TestProvider;

@@ -11,6 +11,8 @@ use crate::stores::UsageStore;
 pub enum UsageError {
     #[error("usage tracking failed: {0}")]
     Tracking(String),
+    #[error("usage store is unavailable: {0}")]
+    Unavailable(String),
 }
 
 /// Defines how the gateway accounts for and limits caller usage.
@@ -24,6 +26,9 @@ pub trait UsageService: Send + Sync {
         request: &ChatCompletionRequest,
         response: &ChatCompletionResponse,
     ) -> Result<(), UsageError>;
+
+    /// Confirms the usage store dependency is reachable.
+    async fn check_readiness(&self) -> Result<(), UsageError>;
 }
 
 /// Coordinates usage accounting independently of its storage implementation.
@@ -48,6 +53,13 @@ impl UsageService for DefaultUsageService {
         // Persistence is introduced after the usage-record contract is defined.
         let _ = &self.store;
         Ok(())
+    }
+
+    async fn check_readiness(&self) -> Result<(), UsageError> {
+        self.store
+            .ping()
+            .await
+            .map_err(|error| UsageError::Unavailable(error.to_string()))
     }
 }
 

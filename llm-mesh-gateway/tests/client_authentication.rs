@@ -38,6 +38,10 @@ impl UsageService for TestUsageService {
     ) -> Result<(), UsageError> {
         Ok(())
     }
+
+    async fn check_readiness(&self) -> Result<(), UsageError> {
+        Ok(())
+    }
 }
 
 fn client(status: ClientStatus) -> ClientAuthenticationRecord {

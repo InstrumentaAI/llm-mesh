@@ -41,4 +41,7 @@ pub trait UsageStore: Send + Sync {
     async fn reset_usage(&self, key: &str) -> Result<(), UsageStoreError>;
     async fn set_usage(&self, key: &str, amount: u64) -> Result<(), UsageStoreError>;
     async fn delete_usage(&self, key: &str) -> Result<(), UsageStoreError>;
+
+    /// Confirms the store's backing dependency is reachable.
+    async fn ping(&self) -> Result<(), UsageStoreError>;
 }

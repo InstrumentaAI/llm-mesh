@@ -265,4 +265,19 @@ impl UsageStore for RedisUsageStore {
             Err(error) => Err(Self::map_redis_error("set_usage", error)),
         }
     }
+
+    async fn ping(&self) -> Result<(), UsageStoreError> {
+        let mut connection = self.connection();
+
+        match redis::cmd("PING")
+            .query_async::<String>(&mut connection)
+            .await
+        {
+            Ok(_) => {
+                debug!(operation = "ping", "Redis usage operation completed");
+                Ok(())
+            }
+            Err(error) => Err(Self::map_redis_error("ping", error)),
+        }
+    }
 }
