@@ -2,6 +2,7 @@
 
 mod authentication;
 mod policy;
+mod routing;
 mod usage;
 
 pub use authentication::{
@@ -10,5 +11,11 @@ pub use authentication::{
     ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
     default_authentication_service,
 };
-pub use policy::{PolicyError, PolicyService, default_policy_service};
+pub use policy::{
+    ModelRoutingPolicyService, PolicyError, PolicyService, RoutedChatCompletionRequest,
+    default_policy_service,
+};
+pub use routing::{
+    InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot, RouteTarget,
+};
 pub use usage::{UsageError, UsageService, default_usage_service};
