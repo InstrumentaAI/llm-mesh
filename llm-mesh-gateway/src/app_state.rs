@@ -35,10 +35,9 @@ impl AppState {
         // than the other. Both are empty until the configuration worker
         // exists; authentication is fail-closed, and routing is raw
         // passthrough for every model name.
-        let snapshot_provider: Arc<dyn GatewaySnapshotProvider> =
-            Arc::new(InMemoryGatewaySnapshotProvider::new(
-                GatewaySnapshot::default(),
-            ));
+        let snapshot_provider: Arc<dyn GatewaySnapshotProvider> = Arc::new(
+            InMemoryGatewaySnapshotProvider::new(GatewaySnapshot::default()),
+        );
         let authentication_service = Arc::new(ApiKeyAuthenticationService::new(Arc::new(
             ClientIdentityView::new(snapshot_provider.clone()),
         )));

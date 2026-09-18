@@ -31,10 +31,7 @@ async fn resolves_a_configured_alias_to_its_target() {
         },
     );
 
-    let routed = policy
-        .route(request("openai-small", vec![]))
-        .await
-        .unwrap();
+    let routed = policy.route(request("openai-small", vec![])).await.unwrap();
 
     assert_eq!(routed.provider, ProviderName::OpenAi);
     assert_eq!(routed.request.model, "gpt-4o-mini");

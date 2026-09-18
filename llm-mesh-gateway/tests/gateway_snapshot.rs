@@ -48,9 +48,8 @@ async fn authentication_and_routing_read_the_same_snapshot() {
     let authentication_service = ApiKeyAuthenticationService::new(Arc::new(
         ClientIdentityView::new(snapshot_provider.clone()),
     ));
-    let policy_service = ModelRoutingPolicyService::new(Arc::new(ModelRoutingView::new(
-        snapshot_provider,
-    )));
+    let policy_service =
+        ModelRoutingPolicyService::new(Arc::new(ModelRoutingView::new(snapshot_provider)));
 
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
@@ -60,10 +59,7 @@ async fn authentication_and_routing_read_the_same_snapshot() {
     let authenticated = authentication_service.authenticate(&headers).await.unwrap();
     assert_eq!(authenticated.name, "caller");
 
-    let routed = policy_service
-        .route(request("openai-small"))
-        .await
-        .unwrap();
+    let routed = policy_service.route(request("openai-small")).await.unwrap();
     assert_eq!(routed.provider, ProviderName::OpenAi);
     assert_eq!(routed.request.model, "gpt-4o-mini");
 }
@@ -78,10 +74,7 @@ async fn replacing_the_snapshot_updates_both_domains() {
         snapshot_provider.clone() as Arc<dyn GatewaySnapshotProvider>,
     )));
 
-    let routed_before = policy_service
-        .route(request("openai-small"))
-        .await
-        .unwrap();
+    let routed_before = policy_service.route(request("openai-small")).await.unwrap();
     assert_eq!(routed_before.request.model, "openai-small");
 
     let routing = ModelRoutingSnapshot::new([(
@@ -91,11 +84,11 @@ async fn replacing_the_snapshot_updates_both_domains() {
             provider_model: "gpt-4o-mini".to_owned(),
         },
     )]);
-    snapshot_provider.replace(GatewaySnapshot::new(ClientIdentitySnapshot::default(), routing));
+    snapshot_provider.replace(GatewaySnapshot::new(
+        ClientIdentitySnapshot::default(),
+        routing,
+    ));
 
-    let routed_after = policy_service
-        .route(request("openai-small"))
-        .await
-        .unwrap();
+    let routed_after = policy_service.route(request("openai-small")).await.unwrap();
     assert_eq!(routed_after.request.model, "gpt-4o-mini");
 }

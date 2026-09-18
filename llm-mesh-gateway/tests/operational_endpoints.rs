@@ -42,7 +42,9 @@ impl UsageService for UnavailableUsageService {
     }
 
     async fn check_readiness(&self) -> Result<(), UsageError> {
-        Err(UsageError::Unavailable("usage store unreachable".to_owned()))
+        Err(UsageError::Unavailable(
+            "usage store unreachable".to_owned(),
+        ))
     }
 }
 
