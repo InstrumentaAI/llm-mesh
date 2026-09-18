@@ -13,6 +13,8 @@ use crate::services::routing::{
 ///
 /// Raw model names that are not a configured alias resolve here, since there
 /// is no model catalog yet to validate them against a specific provider.
+// TODO: check model catalog once one exists. Model catalog to be added into
+// GatewaySnapshot.
 const RAW_PASSTHROUGH_PROVIDER: ProviderName = ProviderName::OpenAi;
 
 /// A chat-completion request with its selected provider target.
