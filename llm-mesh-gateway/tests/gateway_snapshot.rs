@@ -4,7 +4,8 @@ use llm_mesh_gateway::services::{
     ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
     ClientAuthenticationRecord, ClientIdentitySnapshot, ClientIdentityView, ClientStatus,
     GatewaySnapshot, GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, ModelRoutingView, PolicyService, RouteTarget,
+    ModelCatalogSnapshot, ModelCatalogView, ModelRoutingPolicyService, ModelRoutingSnapshot,
+    ModelRoutingView, PolicyService, RouteTarget,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -16,6 +17,13 @@ fn request(model: &str) -> ChatCompletionRequest {
         "messages": [{"role": "user", "content": "hello"}],
     }))
     .unwrap()
+}
+
+fn target(provider_model: &str) -> RouteTarget {
+    RouteTarget {
+        provider: ProviderName::OpenAi,
+        provider_model: provider_model.to_owned(),
+    }
 }
 
 /// Confirms authentication and routing consume the same shared snapshot,
@@ -33,23 +41,22 @@ async fn authentication_and_routing_read_the_same_snapshot() {
             revoked_at: None,
         },
     )]);
-    let routing = ModelRoutingSnapshot::new([(
-        "openai-small".to_owned(),
-        RouteTarget {
-            provider: ProviderName::OpenAi,
-            provider_model: "gpt-4o-mini".to_owned(),
-        },
-    )]);
+    let routing = ModelRoutingSnapshot::new([("openai-small".to_owned(), target("gpt-4o-mini"))]);
 
-    let snapshot_provider: Arc<dyn GatewaySnapshotProvider> = Arc::new(
-        InMemoryGatewaySnapshotProvider::new(GatewaySnapshot::new(clients, routing)),
-    );
+    let snapshot_provider: Arc<dyn GatewaySnapshotProvider> =
+        Arc::new(InMemoryGatewaySnapshotProvider::new(GatewaySnapshot::new(
+            clients,
+            routing,
+            ModelCatalogSnapshot::default(),
+        )));
 
     let authentication_service = ApiKeyAuthenticationService::new(Arc::new(
         ClientIdentityView::new(snapshot_provider.clone()),
     ));
-    let policy_service =
-        ModelRoutingPolicyService::new(Arc::new(ModelRoutingView::new(snapshot_provider)));
+    let policy_service = ModelRoutingPolicyService::new(
+        Arc::new(ModelRoutingView::new(snapshot_provider.clone())),
+        Arc::new(ModelCatalogView::new(snapshot_provider)),
+    );
 
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
@@ -64,29 +71,33 @@ async fn authentication_and_routing_read_the_same_snapshot() {
     assert_eq!(routed.request.model, "gpt-4o-mini");
 }
 
-/// Confirms replacing the snapshot updates both domains atomically.
+/// Confirms replacing the snapshot updates the routing domain, and that a
+/// raw model name is only ever routed while it is a known catalog entry.
 #[tokio::test]
-async fn replacing_the_snapshot_updates_both_domains() {
-    let snapshot_provider = Arc::new(InMemoryGatewaySnapshotProvider::new(
-        GatewaySnapshot::default(),
-    ));
-    let policy_service = ModelRoutingPolicyService::new(Arc::new(ModelRoutingView::new(
-        snapshot_provider.clone() as Arc<dyn GatewaySnapshotProvider>,
-    )));
+async fn replacing_the_snapshot_updates_routing() {
+    let initial = GatewaySnapshot::new(
+        ClientIdentitySnapshot::default(),
+        ModelRoutingSnapshot::default(),
+        ModelCatalogSnapshot::new([("openai-small".to_owned(), target("openai-small"))]),
+    );
+    let snapshot_provider = Arc::new(InMemoryGatewaySnapshotProvider::new(initial));
+    let policy_service = ModelRoutingPolicyService::new(
+        Arc::new(ModelRoutingView::new(
+            snapshot_provider.clone() as Arc<dyn GatewaySnapshotProvider>
+        )),
+        Arc::new(ModelCatalogView::new(
+            snapshot_provider.clone() as Arc<dyn GatewaySnapshotProvider>
+        )),
+    );
 
     let routed_before = policy_service.route(request("openai-small")).await.unwrap();
     assert_eq!(routed_before.request.model, "openai-small");
 
-    let routing = ModelRoutingSnapshot::new([(
-        "openai-small".to_owned(),
-        RouteTarget {
-            provider: ProviderName::OpenAi,
-            provider_model: "gpt-4o-mini".to_owned(),
-        },
-    )]);
+    let routing = ModelRoutingSnapshot::new([("openai-small".to_owned(), target("gpt-4o-mini"))]);
     snapshot_provider.replace(GatewaySnapshot::new(
         ClientIdentitySnapshot::default(),
         routing,
+        ModelCatalogSnapshot::default(),
     ));
 
     let routed_after = policy_service.route(request("openai-small")).await.unwrap();

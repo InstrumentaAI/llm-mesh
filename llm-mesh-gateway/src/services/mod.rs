@@ -1,6 +1,7 @@
 #![allow(dead_code)] // Service implementations are wired when request middleware is introduced.
 
 mod authentication;
+mod model_catalog;
 mod policy;
 mod routing;
 mod snapshot;
@@ -12,6 +13,7 @@ pub use authentication::{
     ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
     default_authentication_service,
 };
+pub use model_catalog::{InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot};
 pub use policy::{
     ModelRoutingPolicyService, PolicyError, PolicyService, RoutedChatCompletionRequest,
     default_policy_service,
@@ -21,6 +23,6 @@ pub use routing::{
 };
 pub use snapshot::{
     ClientIdentityView, GatewaySnapshot, GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider,
-    ModelRoutingView,
+    ModelCatalogView, ModelRoutingView,
 };
 pub use usage::{UsageError, UsageService, default_usage_service};

@@ -3,25 +3,33 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 
 use crate::services::authentication::{ClientIdentityProvider, ClientIdentitySnapshot};
+use crate::services::model_catalog::{ModelCatalogProvider, ModelCatalogSnapshot};
 use crate::services::routing::{ModelRoutingProvider, ModelRoutingSnapshot};
 
 /// The complete set of managed configuration data-plane services read from.
 ///
 /// Domains are individually `Arc`-wrapped so a narrow view over one domain
-/// (see [`ClientIdentityView`] and [`ModelRoutingView`]) can hand out its
-/// `Arc` without cloning the domain's contents on every request.
+/// (see [`ClientIdentityView`], [`ModelRoutingView`], and [`ModelCatalogView`])
+/// can hand out its `Arc` without cloning the domain's contents on every
+/// request.
 #[derive(Default)]
 pub struct GatewaySnapshot {
     pub clients: Arc<ClientIdentitySnapshot>,
     pub routing: Arc<ModelRoutingSnapshot>,
+    pub models: Arc<ModelCatalogSnapshot>,
 }
 
 impl GatewaySnapshot {
     /// Creates a snapshot from its component domains.
-    pub fn new(clients: ClientIdentitySnapshot, routing: ModelRoutingSnapshot) -> Self {
+    pub fn new(
+        clients: ClientIdentitySnapshot,
+        routing: ModelRoutingSnapshot,
+        models: ModelCatalogSnapshot,
+    ) -> Self {
         Self {
             clients: Arc::new(clients),
             routing: Arc::new(routing),
+            models: Arc::new(models),
         }
     }
 }
@@ -91,5 +99,22 @@ impl ModelRoutingView {
 impl ModelRoutingProvider for ModelRoutingView {
     fn current_routes(&self) -> Arc<ModelRoutingSnapshot> {
         self.snapshot_provider.current().routing.clone()
+    }
+}
+
+/// Projects a shared gateway snapshot's model-catalog domain as a `ModelCatalogProvider`.
+pub struct ModelCatalogView {
+    snapshot_provider: Arc<dyn GatewaySnapshotProvider>,
+}
+
+impl ModelCatalogView {
+    pub fn new(snapshot_provider: Arc<dyn GatewaySnapshotProvider>) -> Self {
+        Self { snapshot_provider }
+    }
+}
+
+impl ModelCatalogProvider for ModelCatalogView {
+    fn current_models(&self) -> Arc<ModelCatalogSnapshot> {
+        self.snapshot_provider.current().models.clone()
     }
 }
