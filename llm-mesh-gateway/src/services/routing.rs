@@ -1,7 +1,6 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
-};
+use std::{collections::HashMap, sync::Arc};
+
+use arc_swap::ArcSwap;
 
 use crate::providers::ProviderName;
 
@@ -12,7 +11,15 @@ pub struct RouteTarget {
     pub provider_model: String,
 }
 
-/// Immutable model aliases consumed by the data-plane routing path.
+/**
+Immutable model aliases consumed by the data-plane routing path.
+
+```text
+ModelRoutingSnapshot {
+    "openai-small" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+}
+```
+*/
 #[derive(Default)]
 pub struct ModelRoutingSnapshot {
     targets_by_alias: HashMap<String, RouteTarget>,
@@ -37,33 +44,37 @@ pub trait ModelRoutingProvider: Send + Sync {
     fn current_routes(&self) -> Arc<ModelRoutingSnapshot>;
 }
 
-/// In-process snapshot provider used until the configuration worker is added.
+/**
+In-process snapshot provider used until the configuration worker is added.
+
+Reads and writes use `ArcSwap`, so a request holds the `Arc` it loaded even after a later
+`replace()` publishes a new snapshot.
+
+```text
+InMemoryModelRoutingProvider {
+    current: ArcSwap(ModelRoutingSnapshot N),
+}
+```
+*/
 pub struct InMemoryModelRoutingProvider {
-    current: RwLock<Arc<ModelRoutingSnapshot>>,
+    current: ArcSwap<ModelRoutingSnapshot>,
 }
 
 impl InMemoryModelRoutingProvider {
     pub fn new(snapshot: ModelRoutingSnapshot) -> Self {
         Self {
-            current: RwLock::new(Arc::new(snapshot)),
+            current: ArcSwap::from_pointee(snapshot),
         }
     }
 
     /// Replaces the active snapshot while in-flight requests retain the old one.
     pub fn replace(&self, snapshot: ModelRoutingSnapshot) {
-        let mut current = self
-            .current
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *current = Arc::new(snapshot);
+        self.current.store(Arc::new(snapshot));
     }
 }
 
 impl ModelRoutingProvider for InMemoryModelRoutingProvider {
     fn current_routes(&self) -> Arc<ModelRoutingSnapshot> {
-        self.current
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.current.load_full()
     }
 }

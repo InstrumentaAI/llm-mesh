@@ -1,15 +1,23 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
-};
+use std::{collections::HashMap, sync::Arc};
+
+use arc_swap::ArcSwap;
 
 use crate::services::routing::RouteTarget;
 
-/// Immutable known models consumed by the data-plane routing path.
-///
-/// A raw (non-aliased) model name is only routed if it appears here; this is
-/// what lets the gateway reject an unknown or misspelled model instead of
-/// forwarding it to a provider and letting the provider reject it instead.
+/**
+Immutable known models consumed by the data-plane routing path.
+
+A raw (non-aliased) model name is only routed if it appears here; this is what lets the gateway
+reject an unknown or misspelled model instead of forwarding it to a provider and letting the
+provider reject it instead.
+
+```text
+ModelCatalogSnapshot {
+    "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
+    "gpt-4o-mini" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+}
+```
+*/
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     targets_by_model: HashMap<String, RouteTarget>,
@@ -34,33 +42,37 @@ pub trait ModelCatalogProvider: Send + Sync {
     fn current_models(&self) -> Arc<ModelCatalogSnapshot>;
 }
 
-/// In-process snapshot provider used until the configuration worker is added.
+/**
+In-process snapshot provider used until the configuration worker is added.
+
+Reads and writes use `ArcSwap`, so a request holds the `Arc` it loaded even after a later
+`replace()` publishes a new snapshot.
+
+```text
+InMemoryModelCatalogProvider {
+    current: ArcSwap(ModelCatalogSnapshot N),
+}
+```
+*/
 pub struct InMemoryModelCatalogProvider {
-    current: RwLock<Arc<ModelCatalogSnapshot>>,
+    current: ArcSwap<ModelCatalogSnapshot>,
 }
 
 impl InMemoryModelCatalogProvider {
     pub fn new(snapshot: ModelCatalogSnapshot) -> Self {
         Self {
-            current: RwLock::new(Arc::new(snapshot)),
+            current: ArcSwap::from_pointee(snapshot),
         }
     }
 
     /// Replaces the active snapshot while in-flight requests retain the old one.
     pub fn replace(&self, snapshot: ModelCatalogSnapshot) {
-        let mut current = self
-            .current
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *current = Arc::new(snapshot);
+        self.current.store(Arc::new(snapshot));
     }
 }
 
 impl ModelCatalogProvider for InMemoryModelCatalogProvider {
     fn current_models(&self) -> Arc<ModelCatalogSnapshot> {
-        self.current
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.current.load_full()
     }
 }

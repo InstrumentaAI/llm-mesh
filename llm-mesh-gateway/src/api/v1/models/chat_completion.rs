@@ -12,6 +12,9 @@ pub struct ChatCompletionRequest {
     #[serde(skip_serializing)]
     pub timeout: Option<Timeout>,
     /// Alias or raw model names tried, in order, if the primary target fails.
+    ///
+    /// Optional: `#[serde(default)]` means a request that omits this field
+    /// entirely deserializes fine and gets an empty list, not an error.
     #[serde(default, skip_serializing)]
     pub model_fallbacks: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
