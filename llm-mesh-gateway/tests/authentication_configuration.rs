@@ -1,14 +1,10 @@
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
-use llm_mesh_gateway::{
-    configuration::{
-        AuthenticationConfigurationError, RawClientAuthenticationRecord,
-        RawClientAuthenticationSnapshot, build_client_identity_snapshot,
-    },
-    services::{
-        ApiKeyAuthenticationService, AuthenticationService, InMemoryClientIdentityProvider,
-    },
+use llm_mesh_gateway::services::{
+    ApiKeyAuthenticationService, AuthenticationService, ClientIdentitySnapshotError,
+    InMemoryClientIdentityProvider, RawClientAuthenticationRecord, RawClientAuthenticationSnapshot,
+    build_client_identity_snapshot,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -65,7 +61,7 @@ fn rejects_invalid_api_key_hash_lengths() {
 
     assert!(matches!(
         error,
-        AuthenticationConfigurationError::InvalidApiKeyHash {
+        ClientIdentitySnapshotError::InvalidApiKeyHash {
             client_id: CLIENT_ID,
             ..
         }
@@ -83,7 +79,7 @@ fn rejects_empty_client_names() {
 
     assert_eq!(
         error,
-        AuthenticationConfigurationError::EmptyClientName {
+        ClientIdentitySnapshotError::EmptyClientName {
             client_id: CLIENT_ID
         }
     );
@@ -100,7 +96,7 @@ fn rejects_unsupported_client_types() {
 
     assert_eq!(
         error,
-        AuthenticationConfigurationError::UnsupportedClientType {
+        ClientIdentitySnapshotError::UnsupportedClientType {
             client_id: CLIENT_ID,
             client_type: "unknown".to_owned(),
         }
@@ -118,7 +114,7 @@ fn rejects_unsupported_client_statuses() {
 
     assert_eq!(
         error,
-        AuthenticationConfigurationError::UnsupportedClientStatus {
+        ClientIdentitySnapshotError::UnsupportedClientStatus {
             client_id: CLIENT_ID,
             status: "unknown".to_owned(),
         }
@@ -137,7 +133,7 @@ fn rejects_duplicate_client_ids() {
 
     assert_eq!(
         error,
-        AuthenticationConfigurationError::DuplicateClientId {
+        ClientIdentitySnapshotError::DuplicateClientId {
             client_id: CLIENT_ID
         }
     );
@@ -155,7 +151,7 @@ fn rejects_duplicate_api_key_hashes() {
 
     assert_eq!(
         error,
-        AuthenticationConfigurationError::DuplicateApiKeyHash {
+        ClientIdentitySnapshotError::DuplicateApiKeyHash {
             client_id: Uuid::from_u128(2)
         }
     );

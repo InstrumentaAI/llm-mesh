@@ -1,6 +1,5 @@
 pub mod api;
 pub mod app_state;
-pub mod configuration;
 pub mod constant;
 mod health;
 pub mod middleware;
