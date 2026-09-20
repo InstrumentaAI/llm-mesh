@@ -1,55 +1,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use thiserror::Error;
 
+use super::ds::{ModelRoutingPolicyService, PolicyError, RoutedChatCompletionRequest};
+use super::utils::PolicyService;
 use crate::api::v1::models::ChatCompletionRequest;
-use crate::providers::ProviderName;
 use crate::services::model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
 };
 use crate::services::routing::{
     InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot, RouteTarget,
 };
-
-/// A chat-completion request with its selected provider target.
-#[derive(Debug)]
-pub struct RoutedChatCompletionRequest {
-    pub provider: ProviderName,
-    pub request: ChatCompletionRequest,
-    /// Fallback targets resolved in order; not yet executed on failure.
-    pub model_fallbacks: Vec<RouteTarget>,
-}
-
-/// Failures produced while evaluating request and routing policy.
-#[derive(Debug, Error)]
-pub enum PolicyError {
-    #[error("request policy rejected the request: {0}")]
-    Rejected(String),
-}
-
-/// Defines how the gateway evaluates policies for a data-plane request.
-///
-/// V1 policy evaluation begins with model aliases and provider routing. It
-/// can later include authorization, governance, and other policy decisions.
-#[async_trait]
-pub trait PolicyService: Send + Sync {
-    async fn route(
-        &self,
-        request: ChatCompletionRequest,
-    ) -> Result<RoutedChatCompletionRequest, PolicyError>;
-}
-
-/// Resolves a request's `model` and `model_fallbacks` names against the
-/// current model-routing and model-catalog snapshots, per the
-/// model-routing-and-aliasing RFC.
-///
-/// Resolution only: this does not retry across `model_fallbacks` targets on
-/// failure, which the RFC assigns to the gateway's retry/failover policy.
-pub struct ModelRoutingPolicyService {
-    routing_provider: Arc<dyn ModelRoutingProvider>,
-    catalog_provider: Arc<dyn ModelCatalogProvider>,
-}
 
 impl ModelRoutingPolicyService {
     pub fn new(
@@ -85,6 +46,14 @@ impl ModelRoutingPolicyService {
 
 #[async_trait]
 impl PolicyService for ModelRoutingPolicyService {
+    /**
+    Resolves the request's `model` and `model_fallbacks` to concrete provider targets.
+
+    Resolution only: on a primary-target failure, nothing here retries against
+    `model_fallbacks` — the resolved list is attached to the routed request and returned
+    unused. Actually retrying across it belongs to the gateway's retry/failover policy, a
+    separate concern the model-routing-and-aliasing RFC assigns elsewhere.
+    */
     async fn route(
         &self,
         mut request: ChatCompletionRequest,
