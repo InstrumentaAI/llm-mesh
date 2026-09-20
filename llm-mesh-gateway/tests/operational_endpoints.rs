@@ -6,6 +6,7 @@ use axum::{
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
+    configuration::ConfigurationReadiness,
     providers::default_provider,
     routes::router,
     services::{UsageError, UsageService, default_authentication_service, default_policy_service},
@@ -54,4 +55,16 @@ async fn readiness_returns_ok_without_dependencies() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+/// Verifies that the gateway remains unavailable while initial configuration is loading.
+#[tokio::test]
+async fn readiness_returns_service_unavailable_before_configuration_loads() {
+    let state = test_app_state().with_configuration_readiness(ConfigurationReadiness::new());
+    let response = router(state)
+        .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

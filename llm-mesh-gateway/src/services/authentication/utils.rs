@@ -45,6 +45,21 @@ pub trait ClientIdentityProvider: Send + Sync {
 }
 
 /**
+Publishes a complete validated client identity snapshot.
+
+Configuration loading depends on this boundary instead of the concrete in-memory provider. A
+candidate snapshot is published only after authentication validation succeeds.
+*/
+pub trait ClientIdentitySnapshotPublisher: Send + Sync {
+    /**
+    Atomically makes a validated snapshot active for new authentication requests.
+
+    Requests that already loaded the previous snapshot continue using their existing `Arc`.
+    */
+    fn publish(&self, snapshot: ClientIdentitySnapshot);
+}
+
+/**
 Provides constructors for the fixed-size runtime representation of an API-key hash.
 
 Plaintext request keys are hashed before they are used for an in-memory lookup.
@@ -175,6 +190,20 @@ impl ClientIdentityProvider for InMemoryClientIdentityProvider {
     */
     fn current_identities(&self) -> Arc<ClientIdentitySnapshot> {
         self.current.load_full()
+    }
+}
+
+/**
+Publishes validated snapshots through the `ArcSwap`-backed identity provider.
+
+The implementation delegates to the same atomic replacement used by direct provider updates.
+*/
+impl ClientIdentitySnapshotPublisher for InMemoryClientIdentityProvider {
+    /**
+    Replaces the active snapshot without modifying snapshots held by in-flight requests.
+    */
+    fn publish(&self, snapshot: ClientIdentitySnapshot) {
+        self.replace(snapshot);
     }
 }
 

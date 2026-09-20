@@ -9,4 +9,7 @@ pub use ds::{
     RawClientAuthenticationRecord, RawClientAuthenticationSnapshot,
 };
 pub use service::default_authentication_service;
-pub use utils::{AuthenticationService, ClientIdentityProvider, build_client_identity_snapshot};
+pub use utils::{
+    AuthenticationService, ClientIdentityProvider, ClientIdentitySnapshotPublisher,
+    build_client_identity_snapshot,
+};

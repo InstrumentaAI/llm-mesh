@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::configuration::ConfigurationReadiness;
 use crate::providers::{Provider, default_provider};
 use crate::services::{
     AuthenticationService, PolicyService, UsageService, default_authentication_service,
@@ -18,6 +19,7 @@ pub struct AppState {
     policy_service: Arc<dyn PolicyService>,
     usage_service: Arc<dyn UsageService>,
     provider: Arc<dyn Provider>,
+    configuration_readiness: ConfigurationReadiness,
 }
 
 #[allow(dead_code)] // Request middleware and handlers will consume these accessors in a later change.
@@ -49,7 +51,17 @@ impl AppState {
             policy_service,
             usage_service,
             provider,
+            configuration_readiness: ConfigurationReadiness::ready(),
         }
+    }
+
+    /** Replaces the readiness state with the one owned by the configuration manager. */
+    pub fn with_configuration_readiness(
+        mut self,
+        configuration_readiness: ConfigurationReadiness,
+    ) -> Self {
+        self.configuration_readiness = configuration_readiness;
+        self
     }
 
     /// Returns the service that authenticates data-plane callers.
@@ -70,5 +82,10 @@ impl AppState {
     /// Returns the provider used by the initial single-provider routing path.
     pub fn provider(&self) -> &dyn Provider {
         self.provider.as_ref()
+    }
+
+    /** Returns whether every required configuration domain has completed its initial load. */
+    pub fn is_configuration_ready(&self) -> bool {
+        self.configuration_readiness.is_ready()
     }
 }
