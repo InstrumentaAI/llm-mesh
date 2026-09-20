@@ -1,4 +1,7 @@
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -114,6 +117,25 @@ impl ChatCompletionRequest {
             .is_some_and(|timeout| !timeout.is_valid())
         {
             return Err("timeout must be a positive finite number".to_owned());
+        }
+        if self
+            .model_fallbacks
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            return Err("model_fallbacks entries must not be empty".to_owned());
+        }
+        {
+            let mut seen = HashSet::with_capacity(self.model_fallbacks.len());
+            if let Some(duplicate) = self
+                .model_fallbacks
+                .iter()
+                .find(|name| !seen.insert(name.as_str()))
+            {
+                return Err(format!(
+                    "model_fallbacks contains a duplicate: '{duplicate}'"
+                ));
+            }
         }
 
         for protected in [
