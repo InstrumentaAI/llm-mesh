@@ -65,6 +65,18 @@ fn accepts_a_request_that_omits_model_fallbacks() {
 }
 
 #[test]
+fn accepts_a_request_that_sends_an_empty_model_fallbacks_list() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "model_fallbacks": []
+    }))
+    .unwrap();
+
+    assert!(request.validate().is_ok());
+}
+
+#[test]
 fn rejects_an_empty_model_fallbacks_entry() {
     let request: ChatCompletionRequest = serde_json::from_value(json!({
         "model": "gpt-4o-mini",

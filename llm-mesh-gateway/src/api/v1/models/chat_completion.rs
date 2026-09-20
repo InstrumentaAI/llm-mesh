@@ -118,25 +118,7 @@ impl ChatCompletionRequest {
         {
             return Err("timeout must be a positive finite number".to_owned());
         }
-        if self
-            .model_fallbacks
-            .iter()
-            .any(|name| name.trim().is_empty())
-        {
-            return Err("model_fallbacks entries must not be empty".to_owned());
-        }
-        {
-            let mut seen = HashSet::with_capacity(self.model_fallbacks.len());
-            if let Some(duplicate) = self
-                .model_fallbacks
-                .iter()
-                .find(|name| !seen.insert(name.as_str()))
-            {
-                return Err(format!(
-                    "model_fallbacks contains a duplicate: '{duplicate}'"
-                ));
-            }
-        }
+        self.validate_model_fallbacks()?;
 
         for protected in [
             "api_key",
@@ -151,6 +133,34 @@ impl ChatCompletionRequest {
                     "{protected} is gateway-managed and cannot be supplied"
                 ));
             }
+        }
+
+        Ok(())
+    }
+
+    /// Rejects an empty or duplicate `model_fallbacks` entry.
+    ///
+    /// An empty list is valid: a caller that doesn't know `model_fallbacks`
+    /// is optional and sends `[]` anyway is treated the same as one that
+    /// omits the field entirely.
+    fn validate_model_fallbacks(&self) -> Result<(), String> {
+        if self
+            .model_fallbacks
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            return Err("model_fallbacks entries must not be empty".to_owned());
+        }
+
+        let mut seen = HashSet::with_capacity(self.model_fallbacks.len());
+        if let Some(duplicate) = self
+            .model_fallbacks
+            .iter()
+            .find(|name| !seen.insert(name.as_str()))
+        {
+            return Err(format!(
+                "model_fallbacks contains a duplicate: '{duplicate}'"
+            ));
         }
 
         Ok(())
