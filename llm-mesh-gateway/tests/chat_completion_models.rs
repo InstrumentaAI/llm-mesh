@@ -51,3 +51,56 @@ fn rejects_gateway_managed_parameters() {
 
     assert!(request.validate().unwrap_err().contains("gateway-managed"));
 }
+
+#[test]
+fn accepts_a_request_that_omits_model_fallbacks() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}]
+    }))
+    .unwrap();
+
+    assert!(request.model_fallbacks.is_empty());
+    assert!(request.validate().is_ok());
+}
+
+#[test]
+fn accepts_a_request_that_sends_an_empty_model_fallbacks_list() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "model_fallbacks": []
+    }))
+    .unwrap();
+
+    assert!(request.validate().is_ok());
+}
+
+#[test]
+fn rejects_an_empty_model_fallbacks_entry() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "model_fallbacks": ["gpt-4o", "  "]
+    }))
+    .unwrap();
+
+    assert!(
+        request
+            .validate()
+            .unwrap_err()
+            .contains("must not be empty")
+    );
+}
+
+#[test]
+fn rejects_duplicate_model_fallbacks_entries() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "model_fallbacks": ["gpt-4o", "gpt-4o"]
+    }))
+    .unwrap();
+
+    assert!(request.validate().unwrap_err().contains("duplicate"));
+}

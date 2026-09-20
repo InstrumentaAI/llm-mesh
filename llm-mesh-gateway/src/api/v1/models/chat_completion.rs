@@ -1,4 +1,7 @@
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,6 +14,12 @@ pub struct ChatCompletionRequest {
     pub messages: Vec<Value>,
     #[serde(skip_serializing)]
     pub timeout: Option<Timeout>,
+    /// Alias or raw model names tried, in order, if the primary target fails.
+    ///
+    /// Optional: `#[serde(default)]` means a request that omits this field
+    /// entirely deserializes fine and gets an empty list, not an error.
+    #[serde(default, skip_serializing)]
+    pub model_fallbacks: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,6 +118,7 @@ impl ChatCompletionRequest {
         {
             return Err("timeout must be a positive finite number".to_owned());
         }
+        self.validate_model_fallbacks()?;
 
         for protected in [
             "api_key",
@@ -123,6 +133,34 @@ impl ChatCompletionRequest {
                     "{protected} is gateway-managed and cannot be supplied"
                 ));
             }
+        }
+
+        Ok(())
+    }
+
+    /// Rejects an empty or duplicate `model_fallbacks` entry.
+    ///
+    /// An empty list is valid: a caller that doesn't know `model_fallbacks`
+    /// is optional and sends `[]` anyway is treated the same as one that
+    /// omits the field entirely.
+    fn validate_model_fallbacks(&self) -> Result<(), String> {
+        if self
+            .model_fallbacks
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            return Err("model_fallbacks entries must not be empty".to_owned());
+        }
+
+        let mut seen = HashSet::with_capacity(self.model_fallbacks.len());
+        if let Some(duplicate) = self
+            .model_fallbacks
+            .iter()
+            .find(|name| !seen.insert(name.as_str()))
+        {
+            return Err(format!(
+                "model_fallbacks contains a duplicate: '{duplicate}'"
+            ));
         }
 
         Ok(())

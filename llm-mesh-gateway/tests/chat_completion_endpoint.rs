@@ -10,8 +10,9 @@ use llm_mesh_gateway::{
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
-        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, UsageError,
-        UsageService, default_policy_service,
+        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
+        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
+        ModelRoutingPolicyService, ModelRoutingSnapshot, RouteTarget, UsageError, UsageService,
     },
 };
 use serde_json::json;
@@ -36,6 +37,10 @@ impl UsageService for TestUsageService {
         _response: &ChatCompletionResponse,
     ) -> Result<(), UsageError> {
         self.tracked.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn check_readiness(&self) -> Result<(), UsageError> {
         Ok(())
     }
 }
@@ -88,9 +93,22 @@ fn test_app_state() -> (AppState, Arc<AtomicBool>) {
         },
     )]);
     let identity_provider = Arc::new(InMemoryClientIdentityProvider::new(identities));
+    let known_models = ModelCatalogSnapshot::new([(
+        "gpt-4o-mini".to_owned(),
+        RouteTarget {
+            provider: ProviderName::OpenAi,
+            provider_model: "gpt-4o-mini".to_owned(),
+        },
+    )]);
+    let policy_service = ModelRoutingPolicyService::new(
+        Arc::new(InMemoryModelRoutingProvider::new(
+            ModelRoutingSnapshot::default(),
+        )),
+        Arc::new(InMemoryModelCatalogProvider::new(known_models)),
+    );
     let state = AppState::new(
         Arc::new(ApiKeyAuthenticationService::new(identity_provider)),
-        default_policy_service(),
+        Arc::new(policy_service),
         Arc::new(TestUsageService {
             tracked: Arc::clone(&tracked),
         }),
