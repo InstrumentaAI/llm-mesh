@@ -24,6 +24,29 @@ impl UsageService for TestUsageService {
     ) -> Result<(), UsageError> {
         Ok(())
     }
+
+    async fn check_readiness(&self) -> Result<(), UsageError> {
+        Ok(())
+    }
+}
+
+struct UnavailableUsageService;
+
+#[async_trait]
+impl UsageService for UnavailableUsageService {
+    async fn track_chat_completion(
+        &self,
+        _request: &ChatCompletionRequest,
+        _response: &ChatCompletionResponse,
+    ) -> Result<(), UsageError> {
+        Ok(())
+    }
+
+    async fn check_readiness(&self) -> Result<(), UsageError> {
+        Err(UsageError::Unavailable(
+            "usage store unreachable".to_owned(),
+        ))
+    }
 }
 
 fn test_app_state() -> AppState {
@@ -46,9 +69,9 @@ async fn health_returns_ok() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-/// Verifies that the dependency-free skeleton accepts inference traffic.
+/// Verifies that readiness reports OK when the usage store is reachable.
 #[tokio::test]
-async fn readiness_returns_ok_without_dependencies() {
+async fn readiness_returns_ok_when_usage_store_is_reachable() {
     let response = router(test_app_state())
         .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
         .await
@@ -57,10 +80,23 @@ async fn readiness_returns_ok_without_dependencies() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+<<<<<<< HEAD
 /// Verifies that the gateway remains unavailable while initial configuration is loading.
 #[tokio::test]
 async fn readiness_returns_service_unavailable_before_configuration_loads() {
     let state = test_app_state().with_configuration_readiness(ConfigurationReadiness::new());
+=======
+/// Verifies that readiness reports unavailable when the usage store is not reachable.
+#[tokio::test]
+async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable() {
+    let state = AppState::new(
+        default_authentication_service(),
+        default_policy_service(),
+        std::sync::Arc::new(UnavailableUsageService),
+        default_provider(),
+    );
+
+>>>>>>> main
     let response = router(state)
         .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
         .await
