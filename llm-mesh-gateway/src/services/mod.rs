@@ -4,7 +4,6 @@ mod authentication;
 mod model_catalog;
 mod policy;
 mod routing;
-mod snapshot;
 mod usage;
 
 pub use authentication::{
@@ -15,16 +14,18 @@ pub use authentication::{
     RawClientAuthenticationSnapshot, build_client_identity_snapshot,
     default_authentication_service,
 };
-pub use model_catalog::{InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot};
+pub use model_catalog::{
+    InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
+    ModelCatalogSnapshotError, ModelCatalogSnapshotPublisher, RawModelCatalogRecord,
+    RawModelCatalogSnapshot, build_model_catalog_snapshot,
+};
 pub use policy::{
     ModelRoutingPolicyService, PolicyError, PolicyService, RoutedChatCompletionRequest,
     default_policy_service,
 };
 pub use routing::{
-    InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot, RouteTarget,
-};
-pub use snapshot::{
-    ClientIdentityView, GatewaySnapshot, GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider,
-    ModelCatalogView, ModelRoutingView,
+    InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot,
+    ModelRoutingSnapshotError, ModelRoutingSnapshotPublisher, RawModelRoutingRecord,
+    RawModelRoutingSnapshot, RouteTarget, build_model_routing_snapshot,
 };
 pub use usage::{UsageError, UsageService, default_usage_service};

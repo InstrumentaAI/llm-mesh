@@ -1,6 +1,9 @@
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -28,6 +31,47 @@ struct FakeClientAuthenticationSource {
     results:
         Mutex<VecDeque<Result<RawClientAuthenticationSnapshot, ClientAuthenticationSourceError>>>,
     loaded: Notify,
+}
+
+struct FakeConfigurationLoader {
+    name: &'static str,
+    results: Mutex<VecDeque<bool>>,
+    loads: AtomicUsize,
+}
+
+impl FakeConfigurationLoader {
+    fn new(name: &'static str, results: impl IntoIterator<Item = bool>) -> Self {
+        Self {
+            name,
+            results: Mutex::new(results.into_iter().collect()),
+            loads: AtomicUsize::new(0),
+        }
+    }
+}
+
+#[async_trait]
+impl ConfigurationLoader for FakeConfigurationLoader {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    async fn load(&self) -> Result<(), ConfigurationLoaderError> {
+        self.loads.fetch_add(1, Ordering::Relaxed);
+        let succeeds = self
+            .results
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop_front()
+            .unwrap_or(true);
+
+        if succeeds {
+            Ok(())
+        } else {
+            Err(ConfigurationLoaderError::Source(
+                ClientAuthenticationSourceError::new("configured failure"),
+            ))
+        }
+    }
 }
 
 impl FakeClientAuthenticationSource {
@@ -203,6 +247,28 @@ fn rejects_a_zero_reload_interval() {
         Err(ConfigurationManagerError::InvalidReloadInterval(duration))
             if duration == Duration::ZERO
     ));
+}
+
+#[tokio::test]
+async fn initial_load_attempts_every_domain_and_tracks_readiness_independently() {
+    let authentication = Arc::new(FakeConfigurationLoader::new(
+        "authentication",
+        [false, true],
+    ));
+    let routing = Arc::new(FakeConfigurationLoader::new("routing", [true, true]));
+    let manager = ConfigurationManager::new(
+        vec![authentication.clone(), routing.clone()],
+        Duration::from_secs(30),
+    )
+    .unwrap();
+
+    assert!(manager.initial_load().await.is_err());
+    assert_eq!(authentication.loads.load(Ordering::Relaxed), 1);
+    assert_eq!(routing.loads.load(Ordering::Relaxed), 1);
+    assert!(!manager.readiness().is_ready());
+
+    manager.initial_load().await.unwrap();
+    assert!(manager.readiness().is_ready());
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use arc_swap::ArcSwap;
+use thiserror::Error;
 
 use crate::services::routing::RouteTarget;
 
@@ -21,6 +22,33 @@ ModelCatalogSnapshot {
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     pub(super) targets_by_model: HashMap<String, RouteTarget>,
+}
+
+/// Unvalidated model-catalog entry loaded through a configuration source.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RawModelCatalogRecord {
+    pub model: String,
+    pub provider: String,
+    pub provider_model: String,
+}
+
+/// Complete unvalidated model catalog loaded by one worker cycle.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RawModelCatalogSnapshot {
+    pub models: Vec<RawModelCatalogRecord>,
+}
+
+/// Failures that prevent a candidate model catalog from being published.
+#[derive(Debug, Error, Eq, PartialEq)]
+pub enum ModelCatalogSnapshotError {
+    #[error("model-catalog name cannot be empty")]
+    EmptyModelName,
+    #[error("model '{model}' has an empty provider model")]
+    EmptyProviderModel { model: String },
+    #[error("model '{model}' uses unsupported provider '{provider}'")]
+    UnsupportedProvider { model: String, provider: String },
+    #[error("model '{model}' appears more than once")]
+    DuplicateModel { model: String },
 }
 
 /**

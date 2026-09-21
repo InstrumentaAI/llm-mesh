@@ -3,10 +3,10 @@ use std::sync::Arc;
 use crate::configuration::ConfigurationReadiness;
 use crate::providers::{Provider, default_provider};
 use crate::services::{
-    ApiKeyAuthenticationService, AuthenticationService, ClientIdentityView, GatewaySnapshot,
-    GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider, ModelCatalogView,
-    ModelRoutingPolicyService, ModelRoutingView, PolicyService, UsageService,
-    default_usage_service,
+    ApiKeyAuthenticationService, AuthenticationService, ClientIdentitySnapshot,
+    InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
+    ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+    UsageService, default_usage_service,
 };
 use crate::stores::{UsageStoreBuildError, default_usage_store};
 
@@ -24,30 +24,68 @@ pub struct AppState {
     configuration_readiness: ConfigurationReadiness,
 }
 
+/// Independently replaceable snapshots shared by request services and configuration loaders.
+#[derive(Clone)]
+pub struct ConfigurationSnapshotProviders {
+    client_identities: Arc<InMemoryClientIdentityProvider>,
+    model_routing: Arc<InMemoryModelRoutingProvider>,
+    model_catalog: Arc<InMemoryModelCatalogProvider>,
+}
+
+impl Default for ConfigurationSnapshotProviders {
+    fn default() -> Self {
+        Self {
+            client_identities: Arc::new(InMemoryClientIdentityProvider::new(
+                ClientIdentitySnapshot::default(),
+            )),
+            model_routing: Arc::new(InMemoryModelRoutingProvider::new(
+                ModelRoutingSnapshot::default(),
+            )),
+            model_catalog: Arc::new(InMemoryModelCatalogProvider::new(
+                ModelCatalogSnapshot::default(),
+            )),
+        }
+    }
+}
+
+impl ConfigurationSnapshotProviders {
+    pub fn client_identities(&self) -> Arc<InMemoryClientIdentityProvider> {
+        Arc::clone(&self.client_identities)
+    }
+
+    pub fn model_routing(&self) -> Arc<InMemoryModelRoutingProvider> {
+        Arc::clone(&self.model_routing)
+    }
+
+    pub fn model_catalog(&self) -> Arc<InMemoryModelCatalogProvider> {
+        Arc::clone(&self.model_catalog)
+    }
+}
+
 #[allow(dead_code)] // Request middleware and handlers will consume these accessors in a later change.
 impl AppState {
     /// Creates application state using the configured default dependencies.
     pub async fn from_defaults() -> Result<Self, UsageStoreBuildError> {
+        Self::from_defaults_with_configuration(ConfigurationSnapshotProviders::default()).await
+    }
+
+    /// Creates default services over providers also supplied to configuration loaders.
+    pub async fn from_defaults_with_configuration(
+        configuration: ConfigurationSnapshotProviders,
+    ) -> Result<Self, UsageStoreBuildError> {
         let usage_store = match default_usage_store().await {
             Ok(store) => store,
             Err(error) => return Err(error),
         };
 
-        // Clients, routing, and the model catalog share one snapshot so a
-        // configuration reload never leaves a request observing one domain
-        // from a newer version than the other. All three are empty until the
-        // configuration worker exists: authentication is fail-closed, and
-        // routing is fail-closed too, since a raw model name is only routed
-        // if it is a known model in the (currently empty) catalog.
-        let snapshot_provider: Arc<dyn GatewaySnapshotProvider> = Arc::new(
-            InMemoryGatewaySnapshotProvider::new(GatewaySnapshot::default()),
-        );
-        let authentication_service = Arc::new(ApiKeyAuthenticationService::new(Arc::new(
-            ClientIdentityView::new(snapshot_provider.clone()),
-        )));
+        // Each managed configuration domain owns an independent atomic snapshot. The empty
+        // snapshots fail closed until their configuration workers publish validated data.
+        let authentication_service = Arc::new(ApiKeyAuthenticationService::new(
+            configuration.client_identities(),
+        ));
         let policy_service = Arc::new(ModelRoutingPolicyService::new(
-            Arc::new(ModelRoutingView::new(snapshot_provider.clone())),
-            Arc::new(ModelCatalogView::new(snapshot_provider)),
+            configuration.model_routing(),
+            configuration.model_catalog(),
         ));
 
         Ok(Self::new(

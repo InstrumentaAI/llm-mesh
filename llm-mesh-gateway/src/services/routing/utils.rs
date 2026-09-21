@@ -1,12 +1,21 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use arc_swap::ArcSwap;
 
-use super::ds::{InMemoryModelRoutingProvider, ModelRoutingSnapshot, RouteTarget};
+use super::ds::{
+    InMemoryModelRoutingProvider, ModelRoutingSnapshot, ModelRoutingSnapshotError,
+    RawModelRoutingSnapshot, RouteTarget,
+};
+use crate::providers::ProviderName;
 
 /// Supplies the current immutable model-routing snapshot to policy evaluation.
 pub trait ModelRoutingProvider: Send + Sync {
     fn current_routes(&self) -> Arc<ModelRoutingSnapshot>;
+}
+
+/// Publishes a complete validated model-routing snapshot.
+pub trait ModelRoutingSnapshotPublisher: Send + Sync {
+    fn publish(&self, snapshot: ModelRoutingSnapshot);
 }
 
 impl ModelRoutingSnapshot {
@@ -40,4 +49,53 @@ impl ModelRoutingProvider for InMemoryModelRoutingProvider {
     fn current_routes(&self) -> Arc<ModelRoutingSnapshot> {
         self.current.load_full()
     }
+}
+
+impl ModelRoutingSnapshotPublisher for InMemoryModelRoutingProvider {
+    fn publish(&self, snapshot: ModelRoutingSnapshot) {
+        self.replace(snapshot);
+    }
+}
+
+/// Validates raw routing configuration and builds one immutable snapshot.
+pub fn build_model_routing_snapshot(
+    raw: RawModelRoutingSnapshot,
+) -> Result<ModelRoutingSnapshot, ModelRoutingSnapshotError> {
+    let mut aliases = HashSet::with_capacity(raw.routes.len());
+    let mut routes = Vec::with_capacity(raw.routes.len());
+
+    for record in raw.routes {
+        let alias = record.alias.trim().to_owned();
+        if alias.is_empty() {
+            return Err(ModelRoutingSnapshotError::EmptyAlias);
+        }
+        if !aliases.insert(alias.clone()) {
+            return Err(ModelRoutingSnapshotError::DuplicateAlias { alias });
+        }
+
+        let provider_model = record.provider_model.trim().to_owned();
+        if provider_model.is_empty() {
+            return Err(ModelRoutingSnapshotError::EmptyProviderModel { alias });
+        }
+
+        let provider = match record.provider.trim().to_ascii_lowercase().as_str() {
+            "openai" => ProviderName::OpenAi,
+            _ => {
+                return Err(ModelRoutingSnapshotError::UnsupportedProvider {
+                    alias,
+                    provider: record.provider,
+                });
+            }
+        };
+
+        routes.push((
+            alias,
+            RouteTarget {
+                provider,
+                provider_model,
+            },
+        ));
+    }
+
+    Ok(ModelRoutingSnapshot::new(routes))
 }

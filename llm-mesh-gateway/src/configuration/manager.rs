@@ -1,8 +1,6 @@
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    collections::HashSet,
+    sync::{Arc, RwLock},
     time::Duration,
 };
 
@@ -20,33 +18,52 @@ Stores whether every required configuration domain has completed an initial load
 For example, `/ready` returns `503` while authentication is still loading and returns `200`
 after authentication and every other registered loader have succeeded.
 */
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ConfigurationReadiness {
-    ready: Arc<AtomicBool>,
+    required: Arc<HashSet<&'static str>>,
+    loaded: Arc<RwLock<HashSet<&'static str>>>,
+}
+
+impl Default for ConfigurationReadiness {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /** Provides read access and manager-owned updates to configuration readiness. */
 impl ConfigurationReadiness {
     /** Creates readiness in the not-ready state used during gateway startup. */
     pub fn new() -> Self {
-        Self::default()
+        Self::for_loaders(["configuration"])
     }
 
     /** Creates readiness already set for contexts that have no managed configuration loaders. */
     pub fn ready() -> Self {
-        let readiness = Self::new();
-        readiness.mark_ready();
-        readiness
+        Self::for_loaders([])
     }
 
     /** Returns true after all required loaders have completed successfully at least once. */
     pub fn is_ready(&self) -> bool {
-        self.ready.load(Ordering::Acquire)
+        let loaded = self
+            .loaded
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.required.is_subset(&loaded)
     }
 
-    /** Marks all required initial configuration as available to request processing. */
-    fn mark_ready(&self) {
-        self.ready.store(true, Ordering::Release);
+    fn for_loaders(names: impl IntoIterator<Item = &'static str>) -> Self {
+        Self {
+            required: Arc::new(names.into_iter().collect()),
+            loaded: Arc::new(RwLock::new(HashSet::new())),
+        }
+    }
+
+    /** Marks one required configuration domain as successfully loaded. */
+    fn mark_loaded(&self, name: &'static str) {
+        self.loaded
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(name);
     }
 }
 
@@ -79,9 +96,16 @@ impl ConfigurationManager {
             ));
         }
 
+        let readiness = ConfigurationReadiness::for_loaders(
+            loaders
+                .iter()
+                .map(|loader| loader.name())
+                .collect::<Vec<_>>(),
+        );
+
         Ok(Self {
             loaders,
-            readiness: ConfigurationReadiness::new(),
+            readiness,
             reload_interval,
         })
     }
@@ -97,18 +121,28 @@ impl ConfigurationManager {
     Loaders run sequentially in the first implementation to keep failure behavior simple.
     */
     pub async fn initial_load(&self) -> Result<(), ConfigurationManagerError> {
+        let mut first_error = None;
+
         for loader in &self.loaders {
-            loader
-                .load()
-                .await
-                .map_err(|source| ConfigurationManagerError::Loader {
-                    name: loader.name(),
-                    source,
-                })?;
+            match loader.load().await {
+                Ok(()) => self.readiness.mark_loaded(loader.name()),
+                Err(source) => {
+                    let error = ConfigurationManagerError::Loader {
+                        name: loader.name(),
+                        source,
+                    };
+                    warn!(loader = loader.name(), error = %error, "initial configuration load failed");
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+            }
         }
 
-        self.readiness.mark_ready();
-        Ok(())
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     /**
