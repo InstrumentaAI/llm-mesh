@@ -80,12 +80,19 @@ async fn readiness_returns_ok_when_usage_store_is_reachable() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-<<<<<<< HEAD
 /// Verifies that the gateway remains unavailable while initial configuration is loading.
 #[tokio::test]
 async fn readiness_returns_service_unavailable_before_configuration_loads() {
     let state = test_app_state().with_configuration_readiness(ConfigurationReadiness::new());
-=======
+
+    let response = router(state)
+        .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
 /// Verifies that readiness reports unavailable when the usage store is not reachable.
 #[tokio::test]
 async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable() {
@@ -96,7 +103,6 @@ async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable()
         default_provider(),
     );
 
->>>>>>> main
     let response = router(state)
         .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
         .await
