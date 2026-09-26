@@ -1,5 +1,10 @@
 mod ds;
 mod utils;
 
-pub use ds::{InMemoryModelRoutingProvider, ModelRoutingSnapshot, RouteTarget};
-pub use utils::ModelRoutingProvider;
+pub use ds::{
+    InMemoryModelRoutingProvider, ModelRoutingSnapshot, ModelRoutingSnapshotError,
+    RawModelRoutingRecord, RawModelRoutingSnapshot, RouteTarget,
+};
+pub use utils::{
+    ModelRoutingProvider, ModelRoutingSnapshotPublisher, build_model_routing_snapshot,
+};

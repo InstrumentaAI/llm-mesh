@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use crate::providers::{Provider, default_provider};
 use crate::services::{
-    ApiKeyAuthenticationService, AuthenticationService, ClientIdentityView, GatewaySnapshot,
-    GatewaySnapshotProvider, InMemoryGatewaySnapshotProvider, ModelCatalogView,
-    ModelRoutingPolicyService, ModelRoutingView, PolicyService, UsageService,
-    default_usage_service,
+    ApiKeyAuthenticationService, AuthenticationService, ClientIdentitySnapshot,
+    InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
+    ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+    UsageService, default_usage_service,
 };
 use crate::stores::{UsageStoreBuildError, default_usage_store};
 
@@ -20,32 +20,78 @@ pub struct AppState {
     policy_service: Arc<dyn PolicyService>,
     usage_service: Arc<dyn UsageService>,
     provider: Arc<dyn Provider>,
+    configuration: Option<ConfigurationSnapshotProviders>,
+}
+
+/// Independently replaceable snapshots shared by request services and configuration loaders.
+#[derive(Clone)]
+pub struct ConfigurationSnapshotProviders {
+    client_identities: Arc<InMemoryClientIdentityProvider>,
+    model_routing: Arc<InMemoryModelRoutingProvider>,
+    model_catalog: Arc<InMemoryModelCatalogProvider>,
+}
+
+impl Default for ConfigurationSnapshotProviders {
+    fn default() -> Self {
+        Self {
+            client_identities: Arc::new(InMemoryClientIdentityProvider::new(
+                ClientIdentitySnapshot::default(),
+            )),
+            model_routing: Arc::new(InMemoryModelRoutingProvider::new(
+                ModelRoutingSnapshot::default(),
+            )),
+            model_catalog: Arc::new(InMemoryModelCatalogProvider::new(
+                ModelCatalogSnapshot::default(),
+            )),
+        }
+    }
+}
+
+impl ConfigurationSnapshotProviders {
+    pub fn client_identities(&self) -> Arc<InMemoryClientIdentityProvider> {
+        Arc::clone(&self.client_identities)
+    }
+
+    pub fn model_routing(&self) -> Arc<InMemoryModelRoutingProvider> {
+        Arc::clone(&self.model_routing)
+    }
+
+    pub fn model_catalog(&self) -> Arc<InMemoryModelCatalogProvider> {
+        Arc::clone(&self.model_catalog)
+    }
+
+    /// Returns whether every serving provider has published its initial validated snapshot.
+    pub fn is_ready(&self) -> bool {
+        self.client_identities.is_ready()
+            && self.model_routing.is_ready()
+            && self.model_catalog.is_ready()
+    }
 }
 
 #[allow(dead_code)] // Request middleware and handlers will consume these accessors in a later change.
 impl AppState {
     /// Creates application state using the configured default dependencies.
     pub async fn from_defaults() -> Result<Self, UsageStoreBuildError> {
+        Self::from_defaults_with_configuration(ConfigurationSnapshotProviders::default()).await
+    }
+
+    /// Creates default services over providers also supplied to configuration loaders.
+    pub async fn from_defaults_with_configuration(
+        configuration: ConfigurationSnapshotProviders,
+    ) -> Result<Self, UsageStoreBuildError> {
         let usage_store = match default_usage_store().await {
             Ok(store) => store,
             Err(error) => return Err(error),
         };
 
-        // Clients, routing, and the model catalog share one snapshot so a
-        // configuration reload never leaves a request observing one domain
-        // from a newer version than the other. All three are empty until the
-        // configuration worker exists: authentication is fail-closed, and
-        // routing is fail-closed too, since a raw model name is only routed
-        // if it is a known model in the (currently empty) catalog.
-        let snapshot_provider: Arc<dyn GatewaySnapshotProvider> = Arc::new(
-            InMemoryGatewaySnapshotProvider::new(GatewaySnapshot::default()),
-        );
-        let authentication_service = Arc::new(ApiKeyAuthenticationService::new(Arc::new(
-            ClientIdentityView::new(snapshot_provider.clone()),
-        )));
+        // Each managed configuration domain owns an independent atomic snapshot. The empty
+        // snapshots fail closed until their configuration workers publish validated data.
+        let authentication_service = Arc::new(ApiKeyAuthenticationService::new(
+            configuration.client_identities(),
+        ));
         let policy_service = Arc::new(ModelRoutingPolicyService::new(
-            Arc::new(ModelRoutingView::new(snapshot_provider.clone())),
-            Arc::new(ModelCatalogView::new(snapshot_provider)),
+            configuration.model_routing(),
+            configuration.model_catalog(),
         ));
 
         Ok(Self::new(
@@ -53,7 +99,8 @@ impl AppState {
             policy_service,
             default_usage_service(usage_store),
             default_provider(),
-        ))
+        )
+        .with_configuration_snapshot_providers(configuration))
     }
 
     /// Creates application state from the gateway's shared services.
@@ -68,7 +115,17 @@ impl AppState {
             policy_service,
             usage_service,
             provider,
+            configuration: None,
         }
+    }
+
+    /** Installs the snapshot providers whose initial publications determine readiness. */
+    pub fn with_configuration_snapshot_providers(
+        mut self,
+        configuration: ConfigurationSnapshotProviders,
+    ) -> Self {
+        self.configuration = Some(configuration);
+        self
     }
 
     /// Returns the service that authenticates data-plane callers.
@@ -89,5 +146,12 @@ impl AppState {
     /// Returns the provider used by the initial single-provider routing path.
     pub fn provider(&self) -> &dyn Provider {
         self.provider.as_ref()
+    }
+
+    /** Returns whether every required configuration domain has completed its initial load. */
+    pub fn is_configuration_ready(&self) -> bool {
+        self.configuration
+            .as_ref()
+            .is_none_or(ConfigurationSnapshotProviders::is_ready)
     }
 }

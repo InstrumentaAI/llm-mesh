@@ -1,4 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::HashSet,
+    sync::{Arc, atomic::Ordering},
+};
 
 use async_trait::async_trait;
 use axum::http::{HeaderMap, header::AUTHORIZATION};
@@ -42,6 +45,21 @@ pub trait ClientIdentityProvider: Send + Sync {
     A later replacement does not change the snapshot held by the current request.
     */
     fn current_identities(&self) -> Arc<ClientIdentitySnapshot>;
+}
+
+/**
+Publishes a complete validated client identity snapshot.
+
+Configuration loading depends on this boundary instead of the concrete in-memory provider. A
+candidate snapshot is published only after authentication validation succeeds.
+*/
+pub trait ClientIdentitySnapshotPublisher: Send + Sync {
+    /**
+    Atomically makes a validated snapshot active for new authentication requests.
+
+    Requests that already loaded the previous snapshot continue using their existing `Arc`.
+    */
+    fn publish(&self, snapshot: ClientIdentitySnapshot);
 }
 
 /**
@@ -149,7 +167,13 @@ impl InMemoryClientIdentityProvider {
     pub fn new(snapshot: ClientIdentitySnapshot) -> Self {
         Self {
             current: arc_swap::ArcSwap::from_pointee(snapshot),
+            has_published: false.into(),
         }
+    }
+
+    /// Returns whether a validated snapshot has been published at least once.
+    pub fn is_ready(&self) -> bool {
+        self.has_published.load(Ordering::Acquire)
     }
 
     /**
@@ -159,6 +183,7 @@ impl InMemoryClientIdentityProvider {
     */
     pub fn replace(&self, snapshot: ClientIdentitySnapshot) {
         self.current.store(Arc::new(snapshot));
+        self.has_published.store(true, Ordering::Release);
     }
 }
 
@@ -175,6 +200,20 @@ impl ClientIdentityProvider for InMemoryClientIdentityProvider {
     */
     fn current_identities(&self) -> Arc<ClientIdentitySnapshot> {
         self.current.load_full()
+    }
+}
+
+/**
+Publishes validated snapshots through the `ArcSwap`-backed identity provider.
+
+The implementation delegates to the same atomic replacement used by direct provider updates.
+*/
+impl ClientIdentitySnapshotPublisher for InMemoryClientIdentityProvider {
+    /**
+    Replaces the active snapshot without modifying snapshots held by in-flight requests.
+    */
+    fn publish(&self, snapshot: ClientIdentitySnapshot) {
+        self.replace(snapshot);
     }
 }
 
