@@ -1,4 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::HashSet,
+    sync::{Arc, atomic::Ordering},
+};
 
 use async_trait::async_trait;
 use axum::http::{HeaderMap, header::AUTHORIZATION};
@@ -164,7 +167,13 @@ impl InMemoryClientIdentityProvider {
     pub fn new(snapshot: ClientIdentitySnapshot) -> Self {
         Self {
             current: arc_swap::ArcSwap::from_pointee(snapshot),
+            has_published: false.into(),
         }
+    }
+
+    /// Returns whether a validated snapshot has been published at least once.
+    pub fn is_ready(&self) -> bool {
+        self.has_published.load(Ordering::Acquire)
     }
 
     /**
@@ -174,6 +183,7 @@ impl InMemoryClientIdentityProvider {
     */
     pub fn replace(&self, snapshot: ClientIdentitySnapshot) {
         self.current.store(Arc::new(snapshot));
+        self.has_published.store(true, Ordering::Release);
     }
 }
 

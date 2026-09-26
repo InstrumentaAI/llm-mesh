@@ -12,38 +12,14 @@ use tracing::{info, warn};
 
 use super::{ConfigurationLoader, ConfigurationManagerError};
 
-/**
-Stores whether every required configuration domain has completed an initial load.
-
-For example, `/ready` returns `503` while authentication is still loading and returns `200`
-after authentication and every other registered loader have succeeded.
-*/
-#[derive(Clone)]
-pub struct ConfigurationReadiness {
-    required: Arc<HashSet<&'static str>>,
-    loaded: Arc<RwLock<HashSet<&'static str>>>,
+/// Tracks initial loader completion so the manager knows when to enter periodic reload mode.
+struct InitialLoadTracker {
+    required: HashSet<&'static str>,
+    loaded: RwLock<HashSet<&'static str>>,
 }
 
-impl Default for ConfigurationReadiness {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/** Provides read access and manager-owned updates to configuration readiness. */
-impl ConfigurationReadiness {
-    /** Creates readiness in the not-ready state used during gateway startup. */
-    pub fn new() -> Self {
-        Self::for_loaders(["configuration"])
-    }
-
-    /** Creates readiness already set for contexts that have no managed configuration loaders. */
-    pub fn ready() -> Self {
-        Self::for_loaders([])
-    }
-
-    /** Returns true after all required loaders have completed successfully at least once. */
-    pub fn is_ready(&self) -> bool {
+impl InitialLoadTracker {
+    fn is_complete(&self) -> bool {
         let loaded = self
             .loaded
             .read()
@@ -53,12 +29,11 @@ impl ConfigurationReadiness {
 
     fn for_loaders(names: impl IntoIterator<Item = &'static str>) -> Self {
         Self {
-            required: Arc::new(names.into_iter().collect()),
-            loaded: Arc::new(RwLock::new(HashSet::new())),
+            required: names.into_iter().collect(),
+            loaded: RwLock::new(HashSet::new()),
         }
     }
 
-    /** Marks one required configuration domain as successfully loaded. */
     fn mark_loaded(&self, name: &'static str) {
         self.loaded
             .write()
@@ -75,11 +50,11 @@ on the same periodic interval while each loader remains responsible for its own 
 */
 pub struct ConfigurationManager {
     loaders: Vec<Arc<dyn ConfigurationLoader>>,
-    readiness: ConfigurationReadiness,
+    initial_loads: InitialLoadTracker,
     reload_interval: Duration,
 }
 
-/** Implements initial loading, readiness publication, and periodic refresh. */
+/** Implements initial loading, retries, and periodic refresh. */
 impl ConfigurationManager {
     /**
     Creates a manager for the registered loaders.
@@ -96,7 +71,7 @@ impl ConfigurationManager {
             ));
         }
 
-        let readiness = ConfigurationReadiness::for_loaders(
+        let initial_loads = InitialLoadTracker::for_loaders(
             loaders
                 .iter()
                 .map(|loader| loader.name())
@@ -105,18 +80,13 @@ impl ConfigurationManager {
 
         Ok(Self {
             loaders,
-            readiness,
+            initial_loads,
             reload_interval,
         })
     }
 
-    /** Returns the shared state read by the gateway readiness endpoint. */
-    pub fn readiness(&self) -> ConfigurationReadiness {
-        self.readiness.clone()
-    }
-
     /**
-    Loads every registered domain and marks the gateway ready only when all succeed.
+    Loads every registered domain and records each loader's first success.
 
     Loaders run sequentially in the first implementation to keep failure behavior simple.
     */
@@ -125,7 +95,7 @@ impl ConfigurationManager {
 
         for loader in &self.loaders {
             match loader.load().await {
-                Ok(()) => self.readiness.mark_loaded(loader.name()),
+                Ok(()) => self.initial_loads.mark_loaded(loader.name()),
                 Err(source) => {
                     let error = ConfigurationManagerError::Loader {
                         name: loader.name(),
@@ -148,16 +118,16 @@ impl ConfigurationManager {
     /**
     Runs startup loading and periodic refresh until shutdown.
 
-    Failed startup loads leave readiness false and are retried. After readiness becomes true,
-    individual refresh failures retain that domain's last-known-good snapshot and do not make the
-    gateway immediately unready.
+    Failed startup loads are retried. Snapshot providers independently expose whether they have
+    published successfully for `AppState` readiness; after initial loading completes, individual
+    refresh failures retain that domain's last-known-good snapshot.
     */
     pub async fn run(&self, mut shutdown: watch::Receiver<bool>) {
         if *shutdown.borrow() {
             return;
         }
 
-        while !self.readiness.is_ready() {
+        while !self.initial_loads.is_complete() {
             match self.initial_load().await {
                 Ok(()) => info!("initial gateway configuration loaded"),
                 Err(error) => {
@@ -165,7 +135,7 @@ impl ConfigurationManager {
                 }
             }
 
-            if self.readiness.is_ready() {
+            if self.initial_loads.is_complete() {
                 break;
             }
 

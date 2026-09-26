@@ -1,4 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::HashSet,
+    sync::{Arc, atomic::Ordering},
+};
 
 use arc_swap::ArcSwap;
 
@@ -36,12 +39,19 @@ impl InMemoryModelCatalogProvider {
     pub fn new(snapshot: ModelCatalogSnapshot) -> Self {
         Self {
             current: ArcSwap::from_pointee(snapshot),
+            has_published: false.into(),
         }
+    }
+
+    /// Returns whether a validated snapshot has been published at least once.
+    pub fn is_ready(&self) -> bool {
+        self.has_published.load(Ordering::Acquire)
     }
 
     /// Replaces the active snapshot while in-flight requests retain the old one.
     pub fn replace(&self, snapshot: ModelCatalogSnapshot) {
         self.current.store(Arc::new(snapshot));
+        self.has_published.store(true, Ordering::Release);
     }
 }
 

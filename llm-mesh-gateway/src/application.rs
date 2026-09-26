@@ -28,11 +28,9 @@ impl GatewayApplication {
     /**
     Creates an application from already constructed dependencies.
 
-    The configuration manager's readiness state is installed into the application state so the
-    HTTP endpoint and background worker observe the same value.
+    The application state reads readiness from the snapshot providers used by request services.
     */
     pub fn new(state: AppState, configuration: ConfigurationManager, address: SocketAddr) -> Self {
-        let state = state.with_configuration_readiness(configuration.readiness());
         Self {
             state,
             configuration: Arc::new(configuration),

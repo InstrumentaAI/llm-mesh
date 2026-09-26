@@ -263,7 +263,7 @@ fn source_errors_preserve_their_category_and_original_cause() {
 }
 
 #[tokio::test]
-async fn initial_load_attempts_every_domain_and_tracks_readiness_independently() {
+async fn initial_load_attempts_every_domain_and_retries_failures() {
     let authentication = Arc::new(FakeConfigurationLoader::new(
         "authentication",
         [false, true],
@@ -278,10 +278,10 @@ async fn initial_load_attempts_every_domain_and_tracks_readiness_independently()
     assert!(manager.initial_load().await.is_err());
     assert_eq!(authentication.loads.load(Ordering::Relaxed), 1);
     assert_eq!(routing.loads.load(Ordering::Relaxed), 1);
-    assert!(!manager.readiness().is_ready());
 
     manager.initial_load().await.unwrap();
-    assert!(manager.readiness().is_ready());
+    assert_eq!(authentication.loads.load(Ordering::Relaxed), 2);
+    assert_eq!(routing.loads.load(Ordering::Relaxed), 2);
 }
 
 #[tokio::test]

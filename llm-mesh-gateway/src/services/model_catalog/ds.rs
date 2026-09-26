@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
@@ -65,4 +65,5 @@ InMemoryModelCatalogProvider {
 */
 pub struct InMemoryModelCatalogProvider {
     pub(super) current: ArcSwap<ModelCatalogSnapshot>,
+    pub(super) has_published: AtomicBool,
 }

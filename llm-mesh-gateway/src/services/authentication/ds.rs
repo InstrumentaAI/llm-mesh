@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::Arc, time::SystemTime};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicBool},
+    time::SystemTime,
+};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
@@ -153,6 +157,7 @@ InMemoryClientIdentityProvider {
 */
 pub struct InMemoryClientIdentityProvider {
     pub(super) current: ArcSwap<ClientIdentitySnapshot>,
+    pub(super) has_published: AtomicBool,
 }
 
 /**
