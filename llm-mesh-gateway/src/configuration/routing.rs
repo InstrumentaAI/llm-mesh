@@ -6,12 +6,12 @@ use crate::services::{
     ModelRoutingSnapshotPublisher, RawModelRoutingSnapshot, build_model_routing_snapshot,
 };
 
-use super::{ConfigurationLoader, ConfigurationLoaderError, ModelRoutingSourceError};
+use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceError};
 
 /// Loads the complete raw model-routing configuration from an external source.
 #[async_trait]
 pub trait ModelRoutingSource: Send + Sync {
-    async fn load_routes(&self) -> Result<RawModelRoutingSnapshot, ModelRoutingSourceError>;
+    async fn load_routes(&self) -> Result<RawModelRoutingSnapshot, ConfigurationSourceError>;
 }
 
 /// Loads, validates, and publishes model-routing configuration.

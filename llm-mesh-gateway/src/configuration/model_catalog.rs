@@ -6,12 +6,12 @@ use crate::services::{
     ModelCatalogSnapshotPublisher, RawModelCatalogSnapshot, build_model_catalog_snapshot,
 };
 
-use super::{ConfigurationLoader, ConfigurationLoaderError, ModelCatalogSourceError};
+use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceError};
 
 /// Loads the complete raw model catalog from an external source.
 #[async_trait]
 pub trait ModelCatalogSource: Send + Sync {
-    async fn load_models(&self) -> Result<RawModelCatalogSnapshot, ModelCatalogSourceError>;
+    async fn load_models(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError>;
 }
 
 /// Loads, validates, and publishes model-catalog configuration.

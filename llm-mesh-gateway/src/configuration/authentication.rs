@@ -7,7 +7,7 @@ use crate::services::{
     build_client_identity_snapshot,
 };
 
-use super::{ClientAuthenticationSourceError, ConfigurationLoader, ConfigurationLoaderError};
+use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceError};
 
 /**
 Loads the complete raw client authentication configuration from an external source.
@@ -25,7 +25,7 @@ pub trait ClientAuthenticationSource: Send + Sync {
     */
     async fn load_clients(
         &self,
-    ) -> Result<RawClientAuthenticationSnapshot, ClientAuthenticationSourceError>;
+    ) -> Result<RawClientAuthenticationSnapshot, ConfigurationSourceError>;
 }
 
 /**

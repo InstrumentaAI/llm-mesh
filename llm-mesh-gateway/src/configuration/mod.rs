@@ -6,10 +6,7 @@ mod model_catalog;
 mod routing;
 
 pub use authentication::{AuthenticationConfigurationLoader, ClientAuthenticationSource};
-pub use error::{
-    ClientAuthenticationSourceError, ConfigurationLoaderError, ConfigurationManagerError,
-    ModelCatalogSourceError, ModelRoutingSourceError,
-};
+pub use error::{ConfigurationLoaderError, ConfigurationManagerError, ConfigurationSourceError};
 pub use interface::ConfigurationLoader;
 pub use manager::{ConfigurationManager, ConfigurationReadiness};
 pub use model_catalog::{ModelCatalogConfigurationLoader, ModelCatalogSource};

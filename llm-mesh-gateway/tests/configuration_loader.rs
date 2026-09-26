@@ -1,5 +1,7 @@
 use std::{
     collections::VecDeque,
+    error::Error as _,
+    io,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -11,9 +13,9 @@ use async_trait::async_trait;
 use axum::http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use llm_mesh_gateway::{
     configuration::{
-        AuthenticationConfigurationLoader, ClientAuthenticationSource,
-        ClientAuthenticationSourceError, ConfigurationLoader, ConfigurationLoaderError,
-        ConfigurationManager, ConfigurationManagerError,
+        AuthenticationConfigurationLoader, ClientAuthenticationSource, ConfigurationLoader,
+        ConfigurationLoaderError, ConfigurationManager, ConfigurationManagerError,
+        ConfigurationSourceError,
     },
     services::{
         ApiKeyAuthenticationService, AuthenticationService, InMemoryClientIdentityProvider,
@@ -28,8 +30,7 @@ const FIRST_KEY: &str = "llm_mesh_first_configuration_key";
 const SECOND_KEY: &str = "llm_mesh_second_configuration_key";
 
 struct FakeClientAuthenticationSource {
-    results:
-        Mutex<VecDeque<Result<RawClientAuthenticationSnapshot, ClientAuthenticationSourceError>>>,
+    results: Mutex<VecDeque<Result<RawClientAuthenticationSnapshot, ConfigurationSourceError>>>,
     loaded: Notify,
 }
 
@@ -68,7 +69,7 @@ impl ConfigurationLoader for FakeConfigurationLoader {
             Ok(())
         } else {
             Err(ConfigurationLoaderError::Source(
-                ClientAuthenticationSourceError::new("configured failure"),
+                ConfigurationSourceError::unavailable(io::Error::other("configured failure")),
             ))
         }
     }
@@ -77,7 +78,7 @@ impl ConfigurationLoader for FakeConfigurationLoader {
 impl FakeClientAuthenticationSource {
     fn new(
         results: impl IntoIterator<
-            Item = Result<RawClientAuthenticationSnapshot, ClientAuthenticationSourceError>,
+            Item = Result<RawClientAuthenticationSnapshot, ConfigurationSourceError>,
         >,
     ) -> Self {
         Self {
@@ -91,16 +92,16 @@ impl FakeClientAuthenticationSource {
 impl ClientAuthenticationSource for FakeClientAuthenticationSource {
     async fn load_clients(
         &self,
-    ) -> Result<RawClientAuthenticationSnapshot, ClientAuthenticationSourceError> {
+    ) -> Result<RawClientAuthenticationSnapshot, ConfigurationSourceError> {
         let result = self
             .results
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .pop_front()
             .unwrap_or_else(|| {
-                Err(ClientAuthenticationSourceError::new(
+                Err(ConfigurationSourceError::unavailable(io::Error::other(
                     "fake source has no queued result",
-                ))
+                )))
             });
         self.loaded.notify_waiters();
         result
@@ -158,7 +159,7 @@ async fn initial_load_publishes_a_valid_snapshot() {
 #[tokio::test]
 async fn initial_load_returns_source_failures() {
     let source = Arc::new(FakeClientAuthenticationSource::new([Err(
-        ClientAuthenticationSourceError::new("PostgreSQL unavailable"),
+        ConfigurationSourceError::unavailable(io::Error::other("PostgreSQL unavailable")),
     )]));
     let provider = Arc::new(InMemoryClientIdentityProvider::new(Default::default()));
     let loader = loader(source, provider);
@@ -215,9 +216,9 @@ async fn successful_reload_replaces_the_active_snapshot() {
 async fn failed_reload_retains_the_last_known_good_snapshot() {
     let source = Arc::new(FakeClientAuthenticationSource::new([
         Ok(raw_snapshot(FIRST_KEY, 1)),
-        Err(ClientAuthenticationSourceError::new(
+        Err(ConfigurationSourceError::unavailable(io::Error::other(
             "PostgreSQL unavailable",
-        )),
+        ))),
     ]));
     let provider = Arc::new(InMemoryClientIdentityProvider::new(Default::default()));
     let service = ApiKeyAuthenticationService::new(provider.clone());
@@ -247,6 +248,18 @@ fn rejects_a_zero_reload_interval() {
         Err(ConfigurationManagerError::InvalidReloadInterval(duration))
             if duration == Duration::ZERO
     ));
+}
+
+#[test]
+fn source_errors_preserve_their_category_and_original_cause() {
+    let error = ConfigurationSourceError::query(io::Error::other("relation clients is missing"));
+
+    assert!(matches!(&error, ConfigurationSourceError::Query { .. }));
+    assert_eq!(error.to_string(), "configuration source query failed");
+    assert_eq!(
+        error.source().map(ToString::to_string),
+        Some("relation clients is missing".to_owned())
+    );
 }
 
 #[tokio::test]

@@ -4,9 +4,8 @@ use async_trait::async_trait;
 use llm_mesh_gateway::{
     api::v1::models::ChatCompletionRequest,
     configuration::{
-        ConfigurationLoader, ModelCatalogConfigurationLoader, ModelCatalogSource,
-        ModelCatalogSourceError, ModelRoutingConfigurationLoader, ModelRoutingSource,
-        ModelRoutingSourceError,
+        ConfigurationLoader, ConfigurationSourceError, ModelCatalogConfigurationLoader,
+        ModelCatalogSource, ModelRoutingConfigurationLoader, ModelRoutingSource,
     },
     services::{
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshotError,
@@ -21,7 +20,7 @@ struct StaticRoutingSource(RawModelRoutingSnapshot);
 
 #[async_trait]
 impl ModelRoutingSource for StaticRoutingSource {
-    async fn load_routes(&self) -> Result<RawModelRoutingSnapshot, ModelRoutingSourceError> {
+    async fn load_routes(&self) -> Result<RawModelRoutingSnapshot, ConfigurationSourceError> {
         Ok(self.0.clone())
     }
 }
@@ -30,7 +29,7 @@ struct StaticModelCatalogSource(RawModelCatalogSnapshot);
 
 #[async_trait]
 impl ModelCatalogSource for StaticModelCatalogSource {
-    async fn load_models(&self) -> Result<RawModelCatalogSnapshot, ModelCatalogSourceError> {
+    async fn load_models(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError> {
         Ok(self.0.clone())
     }
 }
