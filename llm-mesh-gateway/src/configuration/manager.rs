@@ -1,8 +1,4 @@
-use std::{
-    collections::HashSet,
-    sync::{Arc, RwLock},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use tokio::{
     sync::watch,
@@ -12,36 +8,6 @@ use tracing::{info, warn};
 
 use super::{ConfigurationLoader, ConfigurationManagerError};
 
-/// Tracks initial loader completion so the manager knows when to enter periodic reload mode.
-struct InitialLoadTracker {
-    required: HashSet<&'static str>,
-    loaded: RwLock<HashSet<&'static str>>,
-}
-
-impl InitialLoadTracker {
-    fn is_complete(&self) -> bool {
-        let loaded = self
-            .loaded
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.required.is_subset(&loaded)
-    }
-
-    fn for_loaders(names: impl IntoIterator<Item = &'static str>) -> Self {
-        Self {
-            required: names.into_iter().collect(),
-            loaded: RwLock::new(HashSet::new()),
-        }
-    }
-
-    fn mark_loaded(&self, name: &'static str) {
-        self.loaded
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(name);
-    }
-}
-
 /**
 Owns the lifecycle of all independently loadable configuration domains.
 
@@ -50,7 +16,6 @@ on the same periodic interval while each loader remains responsible for its own 
 */
 pub struct ConfigurationManager {
     loaders: Vec<Arc<dyn ConfigurationLoader>>,
-    initial_loads: InitialLoadTracker,
     reload_interval: Duration,
 }
 
@@ -71,22 +36,14 @@ impl ConfigurationManager {
             ));
         }
 
-        let initial_loads = InitialLoadTracker::for_loaders(
-            loaders
-                .iter()
-                .map(|loader| loader.name())
-                .collect::<Vec<_>>(),
-        );
-
         Ok(Self {
             loaders,
-            initial_loads,
             reload_interval,
         })
     }
 
     /**
-    Loads every registered domain and records each loader's first success.
+    Loads every registered domain and returns the first failure after attempting them all.
 
     Loaders run sequentially in the first implementation to keep failure behavior simple.
     */
@@ -95,7 +52,7 @@ impl ConfigurationManager {
 
         for loader in &self.loaders {
             match loader.load().await {
-                Ok(()) => self.initial_loads.mark_loaded(loader.name()),
+                Ok(()) => {}
                 Err(source) => {
                     let error = ConfigurationManagerError::Loader {
                         name: loader.name(),
@@ -118,29 +75,19 @@ impl ConfigurationManager {
     /**
     Runs startup loading and periodic refresh until shutdown.
 
-    Failed startup loads are retried. Snapshot providers independently expose whether they have
-    published successfully for `AppState` readiness; after initial loading completes, individual
-    refresh failures retain that domain's last-known-good snapshot.
+    The manager attempts every loader immediately and retries failures during periodic refresh.
+    Snapshot providers independently expose whether they have published successfully for
+    `AppState` readiness.
     */
     pub async fn run(&self, mut shutdown: watch::Receiver<bool>) {
         if *shutdown.borrow() {
             return;
         }
 
-        while !self.initial_loads.is_complete() {
-            match self.initial_load().await {
-                Ok(()) => info!("initial gateway configuration loaded"),
-                Err(error) => {
-                    warn!(error = %error, "initial gateway configuration load failed; retrying")
-                }
-            }
-
-            if self.initial_loads.is_complete() {
-                break;
-            }
-
-            if wait_for_tick_or_shutdown(self.reload_interval, &mut shutdown).await {
-                return;
+        match self.initial_load().await {
+            Ok(()) => info!("initial gateway configuration loaded"),
+            Err(error) => {
+                warn!(error = %error, "initial gateway configuration load failed; retrying during periodic refresh")
             }
         }
 
@@ -169,16 +116,5 @@ impl ConfigurationManager {
                 }
             }
         }
-    }
-}
-
-/** Waits for the next startup retry or returns true when shutdown is requested. */
-async fn wait_for_tick_or_shutdown(
-    duration: Duration,
-    shutdown: &mut watch::Receiver<bool>,
-) -> bool {
-    tokio::select! {
-        _ = tokio::time::sleep(duration) => false,
-        result = shutdown.changed() => result.is_err() || *shutdown.borrow(),
     }
 }

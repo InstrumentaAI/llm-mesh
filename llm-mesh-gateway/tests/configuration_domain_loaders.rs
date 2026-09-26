@@ -29,7 +29,7 @@ struct StaticModelCatalogSource(RawModelCatalogSnapshot);
 
 #[async_trait]
 impl ModelCatalogSource for StaticModelCatalogSource {
-    async fn load_models(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError> {
+    async fn load_catalog(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError> {
         Ok(self.0.clone())
     }
 }

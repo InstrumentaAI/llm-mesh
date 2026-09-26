@@ -11,7 +11,7 @@ use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceEr
 /// Loads the complete raw model catalog from an external source.
 #[async_trait]
 pub trait ModelCatalogSource: Send + Sync {
-    async fn load_models(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError>;
+    async fn load_catalog(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError>;
 }
 
 /// Loads, validates, and publishes model-catalog configuration.
@@ -36,7 +36,7 @@ impl ConfigurationLoader for ModelCatalogConfigurationLoader {
     }
 
     async fn load(&self) -> Result<(), ConfigurationLoaderError> {
-        let raw = self.source.load_models().await?;
+        let raw = self.source.load_catalog().await?;
         let snapshot = build_model_catalog_snapshot(raw)?;
         self.publisher.publish(snapshot);
         Ok(())
