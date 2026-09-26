@@ -23,7 +23,7 @@ use llm_mesh_gateway::{
     },
 };
 use sha2::{Digest, Sha256};
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Barrier, watch};
 use uuid::Uuid;
 
 const FIRST_KEY: &str = "llm_mesh_first_configuration_key";
@@ -31,13 +31,17 @@ const SECOND_KEY: &str = "llm_mesh_second_configuration_key";
 
 struct FakeClientAuthenticationSource {
     results: Mutex<VecDeque<Result<RawClientAuthenticationSnapshot, ConfigurationSourceError>>>,
-    loaded: Notify,
 }
 
 struct FakeConfigurationLoader {
     name: &'static str,
     results: Mutex<VecDeque<bool>>,
     loads: AtomicUsize,
+}
+
+struct BarrierConfigurationLoader {
+    name: &'static str,
+    barrier: Arc<Barrier>,
 }
 
 impl FakeConfigurationLoader {
@@ -75,6 +79,18 @@ impl ConfigurationLoader for FakeConfigurationLoader {
     }
 }
 
+#[async_trait]
+impl ConfigurationLoader for BarrierConfigurationLoader {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    async fn load(&self) -> Result<(), ConfigurationLoaderError> {
+        self.barrier.wait().await;
+        Ok(())
+    }
+}
+
 impl FakeClientAuthenticationSource {
     fn new(
         results: impl IntoIterator<
@@ -83,7 +99,6 @@ impl FakeClientAuthenticationSource {
     ) -> Self {
         Self {
             results: Mutex::new(results.into_iter().collect()),
-            loaded: Notify::new(),
         }
     }
 }
@@ -93,8 +108,7 @@ impl ClientAuthenticationSource for FakeClientAuthenticationSource {
     async fn load_clients(
         &self,
     ) -> Result<RawClientAuthenticationSnapshot, ConfigurationSourceError> {
-        let result = self
-            .results
+        self.results
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .pop_front()
@@ -102,9 +116,7 @@ impl ClientAuthenticationSource for FakeClientAuthenticationSource {
                 Err(ConfigurationSourceError::unavailable(io::Error::other(
                     "fake source has no queued result",
                 )))
-            });
-        self.loaded.notify_waiters();
-        result
+            })
     }
 }
 
@@ -263,7 +275,7 @@ fn source_errors_preserve_their_category_and_original_cause() {
 }
 
 #[tokio::test]
-async fn initial_load_attempts_every_domain_and_retries_failures() {
+async fn manager_retries_failed_initial_loads_during_refresh() {
     let authentication = Arc::new(FakeConfigurationLoader::new(
         "authentication",
         [false, true],
@@ -271,17 +283,45 @@ async fn initial_load_attempts_every_domain_and_retries_failures() {
     let routing = Arc::new(FakeConfigurationLoader::new("routing", [true, true]));
     let manager = ConfigurationManager::new(
         vec![authentication.clone(), routing.clone()],
-        Duration::from_secs(30),
+        Duration::from_millis(10),
     )
     .unwrap();
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let worker = tokio::spawn(async move { manager.run(shutdown_rx).await });
 
-    assert!(manager.initial_load().await.is_err());
-    assert_eq!(authentication.loads.load(Ordering::Relaxed), 1);
-    assert_eq!(routing.loads.load(Ordering::Relaxed), 1);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while authentication.loads.load(Ordering::Relaxed) < 2
+            || routing.loads.load(Ordering::Relaxed) < 2
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    shutdown_tx.send(true).unwrap();
+    worker.await.unwrap();
+}
 
-    manager.initial_load().await.unwrap();
-    assert_eq!(authentication.loads.load(Ordering::Relaxed), 2);
-    assert_eq!(routing.loads.load(Ordering::Relaxed), 2);
+#[tokio::test]
+async fn manager_starts_every_domain_concurrently() {
+    let barrier = Arc::new(Barrier::new(3));
+    let first = Arc::new(BarrierConfigurationLoader {
+        name: "first",
+        barrier: Arc::clone(&barrier),
+    });
+    let second = Arc::new(BarrierConfigurationLoader {
+        name: "second",
+        barrier: Arc::clone(&barrier),
+    });
+    let manager = ConfigurationManager::new(vec![first, second], Duration::from_secs(30)).unwrap();
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let worker = tokio::spawn(async move { manager.run(shutdown_rx).await });
+
+    tokio::time::timeout(Duration::from_secs(1), barrier.wait())
+        .await
+        .unwrap();
+    shutdown_tx.send(true).unwrap();
+    worker.await.unwrap();
 }
 
 #[tokio::test]
@@ -292,19 +332,26 @@ async fn periodic_loader_reloads_and_stops_on_shutdown() {
     ]));
     let provider = Arc::new(InMemoryClientIdentityProvider::new(Default::default()));
     let service = ApiKeyAuthenticationService::new(provider.clone());
-    let loader = Arc::new(loader(source.clone(), provider));
+    let loader = Arc::new(loader(source, provider));
     let manager =
         Arc::new(ConfigurationManager::new(vec![loader], Duration::from_millis(10)).unwrap());
-    manager.initial_load().await.unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let worker = tokio::spawn({
         let manager = Arc::clone(&manager);
         async move { manager.run(shutdown_rx).await }
     });
 
-    tokio::time::timeout(Duration::from_secs(1), source.loaded.notified())
-        .await
-        .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while service
+            .authenticate(&bearer_headers(SECOND_KEY))
+            .await
+            .is_err()
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
 
     assert!(
         service

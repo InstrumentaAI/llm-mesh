@@ -2,11 +2,18 @@ use std::{sync::Arc, time::Duration};
 
 use tokio::{
     sync::watch,
+    task::JoinSet,
     time::{Instant, MissedTickBehavior, interval_at},
 };
 use tracing::{info, warn};
 
 use super::{ConfigurationLoader, ConfigurationManagerError};
+
+#[derive(Clone, Copy)]
+enum LoadPhase {
+    Initial,
+    Refresh,
+}
 
 /**
 Owns the lifecycle of all independently loadable configuration domains.
@@ -43,36 +50,6 @@ impl ConfigurationManager {
     }
 
     /**
-    Loads every registered domain and returns the first failure after attempting them all.
-
-    Loaders run sequentially in the first implementation to keep failure behavior simple.
-    */
-    pub async fn initial_load(&self) -> Result<(), ConfigurationManagerError> {
-        let mut first_error = None;
-
-        for loader in &self.loaders {
-            match loader.load().await {
-                Ok(()) => {}
-                Err(source) => {
-                    let error = ConfigurationManagerError::Loader {
-                        name: loader.name(),
-                        source,
-                    };
-                    warn!(loader = loader.name(), error = %error, "initial configuration load failed");
-                    if first_error.is_none() {
-                        first_error = Some(error);
-                    }
-                }
-            }
-        }
-
-        match first_error {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
-    }
-
-    /**
     Runs startup loading and periodic refresh until shutdown.
 
     The manager attempts every loader immediately and retries failures during periodic refresh.
@@ -84,19 +61,14 @@ impl ConfigurationManager {
             return;
         }
 
-        match self.initial_load().await {
-            Ok(()) => info!("initial gateway configuration loaded"),
-            Err(error) => {
-                warn!(error = %error, "initial gateway configuration load failed; retrying during periodic refresh")
-            }
-        }
+        self.load_all(LoadPhase::Initial).await;
 
         let mut ticker = interval_at(Instant::now() + self.reload_interval, self.reload_interval);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
-                _ = ticker.tick() => self.reload_all().await,
+                _ = ticker.tick() => self.load_all(LoadPhase::Refresh).await,
                 result = shutdown.changed() => {
                     if result.is_err() || *shutdown.borrow() {
                         return;
@@ -106,14 +78,37 @@ impl ConfigurationManager {
         }
     }
 
-    /** Triggers every domain independently, retaining failed domains' active snapshots. */
-    async fn reload_all(&self) {
+    /** Starts every loader concurrently and logs each result for the current lifecycle phase. */
+    async fn load_all(&self, phase: LoadPhase) {
+        let mut tasks = JoinSet::new();
+
         for loader in &self.loaders {
-            match loader.load().await {
-                Ok(()) => info!(loader = loader.name(), "configuration reloaded"),
-                Err(error) => {
-                    warn!(loader = loader.name(), error = %error, "configuration reload failed; retaining current snapshot")
-                }
+            let loader = Arc::clone(loader);
+            tasks.spawn(async move { (loader.name(), loader.load().await) });
+        }
+
+        while let Some(result) = tasks.join_next().await {
+            match result {
+                Ok((name, Ok(()))) => match phase {
+                    LoadPhase::Initial => info!(loader = name, "initial configuration loaded"),
+                    LoadPhase::Refresh => info!(loader = name, "configuration reloaded"),
+                },
+                Ok((name, Err(error))) => match phase {
+                    LoadPhase::Initial => {
+                        warn!(loader = name, error = %error, "initial configuration load failed; retrying during periodic refresh")
+                    }
+                    LoadPhase::Refresh => {
+                        warn!(loader = name, error = %error, "configuration reload failed; retaining current snapshot")
+                    }
+                },
+                Err(error) => match phase {
+                    LoadPhase::Initial => {
+                        warn!(error = %error, "initial configuration loader task failed; retrying during periodic refresh")
+                    }
+                    LoadPhase::Refresh => {
+                        warn!(error = %error, "configuration reload task failed; retaining current snapshots")
+                    }
+                },
             }
         }
     }

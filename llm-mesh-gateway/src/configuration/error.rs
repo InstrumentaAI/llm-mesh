@@ -80,15 +80,9 @@ pub enum ConfigurationLoaderError {
     InvalidModelCatalogSnapshot(#[from] ModelCatalogSnapshotError),
 }
 
-/** Failures produced while constructing or initially loading the configuration manager. */
+/** Failures produced while constructing the configuration manager. */
 #[derive(Debug, Error)]
 pub enum ConfigurationManagerError {
-    #[error("configuration loader '{name}' failed: {source}")]
-    Loader {
-        name: &'static str,
-        #[source]
-        source: ConfigurationLoaderError,
-    },
     #[error("configuration reload interval must be greater than zero, received {0:?}")]
     InvalidReloadInterval(Duration),
 }
