@@ -67,9 +67,17 @@ impl ModelRoutingSnapshotPublisher for InMemoryModelRoutingProvider {
     }
 }
 
-/// Validates raw routing configuration and builds one immutable snapshot.
+/**
+Validates raw routing configuration and builds one immutable snapshot.
+
+`configured` is the set of providers this deployment can actually call. An alias naming a
+provider outside it is rejected, so a gateway never reports ready while holding routes it cannot
+serve. The complete candidate is rejected when any record is invalid, leaving the last-known-good
+snapshot active.
+*/
 pub fn build_model_routing_snapshot(
     raw: RawModelRoutingSnapshot,
+    configured: &HashSet<ProviderName>,
 ) -> Result<ModelRoutingSnapshot, ModelRoutingSnapshotError> {
     let mut aliases = HashSet::with_capacity(raw.routes.len());
     let mut routes = Vec::with_capacity(raw.routes.len());
@@ -88,15 +96,15 @@ pub fn build_model_routing_snapshot(
             return Err(ModelRoutingSnapshotError::EmptyProviderModel { alias });
         }
 
-        let provider = match record.provider.trim().to_ascii_lowercase().as_str() {
-            "openai" => ProviderName::OpenAi,
-            _ => {
-                return Err(ModelRoutingSnapshotError::UnsupportedProvider {
-                    alias,
-                    provider: record.provider,
-                });
-            }
+        let Ok(provider) = ProviderName::try_from(record.provider.as_str()) else {
+            return Err(ModelRoutingSnapshotError::UnsupportedProvider {
+                alias,
+                provider: record.provider,
+            });
         };
+        if !configured.contains(&provider) {
+            return Err(ModelRoutingSnapshotError::UnconfiguredProvider { alias, provider });
+        }
 
         routes.push((
             alias,

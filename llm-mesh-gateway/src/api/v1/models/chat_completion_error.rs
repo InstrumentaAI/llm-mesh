@@ -6,7 +6,7 @@ use axum::{
 use serde::Serialize;
 
 use crate::{
-    providers::{ProviderError, ProviderErrorKind},
+    providers::{ProviderError, ProviderErrorKind, ProviderName},
     services::{AuthenticationError, PolicyError, UsageError},
 };
 
@@ -17,6 +17,8 @@ pub enum ChatCompletionApiError {
     Authentication(AuthenticationError),
     Policy(PolicyError),
     Provider(ProviderError),
+    /// Routing resolved to a provider this deployment has no configured adapter for.
+    ProviderNotConfigured(ProviderName),
     Usage(UsageError),
 }
 
@@ -61,6 +63,15 @@ impl ChatCompletionApiError {
                     message: error.to_string(),
                     kind: "invalid_request_error",
                     param: Some("model".to_owned()),
+                    code: None,
+                },
+            ),
+            Self::ProviderNotConfigured(provider) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorDetail {
+                    message: format!("provider '{provider}' is not configured"),
+                    kind: "provider_error",
+                    param: None,
                     code: None,
                 },
             ),

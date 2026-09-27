@@ -1,6 +1,8 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
+
+use crate::providers::ProviderName;
 
 use crate::services::{
     ModelCatalogSnapshotPublisher, RawModelCatalogSnapshot, build_model_catalog_snapshot,
@@ -18,14 +20,21 @@ pub trait ModelCatalogSource: Send + Sync {
 pub struct ModelCatalogConfigurationLoader {
     source: Arc<dyn ModelCatalogSource>,
     publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
+    /// Providers this deployment can call; a record naming any other is rejected.
+    configured_providers: HashSet<ProviderName>,
 }
 
 impl ModelCatalogConfigurationLoader {
     pub fn new(
         source: Arc<dyn ModelCatalogSource>,
         publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
+        configured_providers: HashSet<ProviderName>,
     ) -> Self {
-        Self { source, publisher }
+        Self {
+            source,
+            publisher,
+            configured_providers,
+        }
     }
 }
 
@@ -37,7 +46,7 @@ impl ConfigurationLoader for ModelCatalogConfigurationLoader {
 
     async fn load(&self) -> Result<(), ConfigurationLoaderError> {
         let raw = self.source.load_catalog().await?;
-        let snapshot = build_model_catalog_snapshot(raw)?;
+        let snapshot = build_model_catalog_snapshot(raw, &self.configured_providers)?;
         self.publisher.publish(snapshot);
         Ok(())
     }

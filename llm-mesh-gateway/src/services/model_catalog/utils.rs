@@ -70,6 +70,7 @@ impl ModelCatalogSnapshotPublisher for InMemoryModelCatalogProvider {
 /// Validates raw model configuration and builds one immutable catalog snapshot.
 pub fn build_model_catalog_snapshot(
     raw: RawModelCatalogSnapshot,
+    configured: &HashSet<ProviderName>,
 ) -> Result<ModelCatalogSnapshot, ModelCatalogSnapshotError> {
     let mut model_names = HashSet::with_capacity(raw.models.len());
     let mut models = Vec::with_capacity(raw.models.len());
@@ -88,15 +89,15 @@ pub fn build_model_catalog_snapshot(
             return Err(ModelCatalogSnapshotError::EmptyProviderModel { model });
         }
 
-        let provider = match record.provider.trim().to_ascii_lowercase().as_str() {
-            "openai" => ProviderName::OpenAi,
-            _ => {
-                return Err(ModelCatalogSnapshotError::UnsupportedProvider {
-                    model,
-                    provider: record.provider,
-                });
-            }
+        let Ok(provider) = ProviderName::try_from(record.provider.as_str()) else {
+            return Err(ModelCatalogSnapshotError::UnsupportedProvider {
+                model,
+                provider: record.provider,
+            });
         };
+        if !configured.contains(&provider) {
+            return Err(ModelCatalogSnapshotError::UnconfiguredProvider { model, provider });
+        }
 
         models.push((
             model,

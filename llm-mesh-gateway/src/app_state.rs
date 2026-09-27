@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::providers::{Provider, default_provider};
+use crate::providers::{Provider, ProviderName, ProviderRegistry, default_provider_registry};
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, ClientIdentitySnapshot,
     InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
@@ -19,7 +19,7 @@ pub struct AppState {
     authentication_service: Arc<dyn AuthenticationService>,
     policy_service: Arc<dyn PolicyService>,
     usage_service: Arc<dyn UsageService>,
-    provider: Arc<dyn Provider>,
+    providers: Arc<ProviderRegistry>,
     configuration: Option<ConfigurationSnapshotProviders>,
 }
 
@@ -98,7 +98,7 @@ impl AppState {
             authentication_service,
             policy_service,
             default_usage_service(usage_store),
-            default_provider(),
+            Arc::new(default_provider_registry()),
         )
         .with_configuration_snapshot_providers(configuration))
     }
@@ -108,13 +108,13 @@ impl AppState {
         authentication_service: Arc<dyn AuthenticationService>,
         policy_service: Arc<dyn PolicyService>,
         usage_service: Arc<dyn UsageService>,
-        provider: Arc<dyn Provider>,
+        providers: Arc<ProviderRegistry>,
     ) -> Self {
         Self {
             authentication_service,
             policy_service,
             usage_service,
-            provider,
+            providers,
             configuration: None,
         }
     }
@@ -143,15 +143,20 @@ impl AppState {
         self.usage_service.as_ref()
     }
 
-    /// Returns the provider used by the initial single-provider routing path.
-    pub fn provider(&self) -> &dyn Provider {
-        self.provider.as_ref()
+    /// Returns the adapter for a routed provider, or `None` when it is not configured here.
+    pub fn provider_for(&self, name: ProviderName) -> Option<&dyn Provider> {
+        self.providers.get(name)
+    }
+
+    /// Returns the provider registry supplied to configuration loaders.
+    pub fn providers(&self) -> Arc<ProviderRegistry> {
+        Arc::clone(&self.providers)
     }
 
     /** Returns whether every required configuration domain has completed its initial load. */
     pub fn is_configuration_ready(&self) -> bool {
         self.configuration
             .as_ref()
-            .is_none_or(ConfigurationSnapshotProviders::is_ready)
+            .is_some_and(ConfigurationSnapshotProviders::is_ready)
     }
 }

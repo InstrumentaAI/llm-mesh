@@ -11,7 +11,7 @@ use axum::{
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
-    providers::default_provider,
+    providers::ProviderRegistry,
     routes::router,
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
@@ -68,7 +68,7 @@ fn app(authentication_service: Arc<dyn AuthenticationService>) -> axum::Router {
         authentication_service,
         default_policy_service(),
         Arc::new(TestUsageService),
-        default_provider(),
+        Arc::new(ProviderRegistry::default()),
     ))
 }
 
@@ -250,6 +250,15 @@ async fn operational_routes_remain_public() {
             .oneshot(Request::get(uri).body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        // These routes answer without credentials. `/ready` reports 503 here because this
+        // fixture installs no configuration providers, which is a readiness answer rather
+        // than an authentication one.
+        assert_ne!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
     }
+
+    let health = application
+        .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
 }

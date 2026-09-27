@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
 use llm_mesh_gateway::{
@@ -7,6 +7,7 @@ use llm_mesh_gateway::{
         ConfigurationLoader, ConfigurationSourceError, ModelCatalogConfigurationLoader,
         ModelCatalogSource, ModelRoutingConfigurationLoader, ModelRoutingSource,
     },
+    providers::ProviderName,
     services::{
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshotError,
         ModelRoutingPolicyService, ModelRoutingSnapshotError, PolicyService, RawModelCatalogRecord,
@@ -15,6 +16,11 @@ use llm_mesh_gateway::{
     },
 };
 use serde_json::json;
+
+/// The providers a test deployment can call; snapshot validation rejects anything else.
+fn configured_openai() -> HashSet<ProviderName> {
+    HashSet::from([ProviderName::OpenAi])
+}
 
 struct StaticRoutingSource(RawModelRoutingSnapshot);
 
@@ -55,6 +61,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
             }],
         })),
         routes.clone(),
+        configured_openai(),
     );
     let model_loader = ModelCatalogConfigurationLoader::new(
         Arc::new(StaticModelCatalogSource(RawModelCatalogSnapshot {
@@ -65,6 +72,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
             }],
         })),
         models.clone(),
+        configured_openai(),
     );
     let policy = ModelRoutingPolicyService::new(routes, models);
 
@@ -79,20 +87,23 @@ async fn routing_and_model_loaders_publish_to_request_services() {
 
 #[test]
 fn routing_builder_rejects_duplicate_aliases() {
-    let error = build_model_routing_snapshot(RawModelRoutingSnapshot {
-        routes: vec![
-            RawModelRoutingRecord {
-                alias: "small".to_owned(),
-                provider: "openai".to_owned(),
-                provider_model: "first".to_owned(),
-            },
-            RawModelRoutingRecord {
-                alias: "small".to_owned(),
-                provider: "openai".to_owned(),
-                provider_model: "second".to_owned(),
-            },
-        ],
-    })
+    let error = build_model_routing_snapshot(
+        RawModelRoutingSnapshot {
+            routes: vec![
+                RawModelRoutingRecord {
+                    alias: "small".to_owned(),
+                    provider: "openai".to_owned(),
+                    provider_model: "first".to_owned(),
+                },
+                RawModelRoutingRecord {
+                    alias: "small".to_owned(),
+                    provider: "openai".to_owned(),
+                    provider_model: "second".to_owned(),
+                },
+            ],
+        },
+        &configured_openai(),
+    )
     .err()
     .unwrap();
 
@@ -106,20 +117,23 @@ fn routing_builder_rejects_duplicate_aliases() {
 
 #[test]
 fn model_catalog_builder_rejects_duplicate_models() {
-    let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
-        models: vec![
-            RawModelCatalogRecord {
-                model: "gpt-4o".to_owned(),
-                provider: "openai".to_owned(),
-                provider_model: "first".to_owned(),
-            },
-            RawModelCatalogRecord {
-                model: "gpt-4o".to_owned(),
-                provider: "openai".to_owned(),
-                provider_model: "second".to_owned(),
-            },
-        ],
-    })
+    let error = build_model_catalog_snapshot(
+        RawModelCatalogSnapshot {
+            models: vec![
+                RawModelCatalogRecord {
+                    model: "gpt-4o".to_owned(),
+                    provider: "openai".to_owned(),
+                    provider_model: "first".to_owned(),
+                },
+                RawModelCatalogRecord {
+                    model: "gpt-4o".to_owned(),
+                    provider: "openai".to_owned(),
+                    provider_model: "second".to_owned(),
+                },
+            ],
+        },
+        &configured_openai(),
+    )
     .err()
     .unwrap();
 
