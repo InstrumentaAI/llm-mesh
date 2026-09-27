@@ -5,6 +5,7 @@ use thiserror::Error;
 use crate::services::{
     ClientIdentitySnapshotError, ModelCatalogSnapshotError, ModelRoutingSnapshotError,
 };
+use crate::stores::ConfigurationStoreError;
 
 /**
 Failure returned by any external configuration source.
@@ -63,6 +64,17 @@ impl ConfigurationSourceError {
     pub fn decode(source: impl StdError + Send + Sync + 'static) -> Self {
         Self::Decode {
             source: Box::new(source),
+        }
+    }
+}
+
+impl From<ConfigurationStoreError> for ConfigurationSourceError {
+    fn from(error: ConfigurationStoreError) -> Self {
+        match error {
+            error @ ConfigurationStoreError::Unavailable { .. } => Self::unavailable(error),
+            error @ ConfigurationStoreError::Timeout { .. } => Self::timeout(error),
+            error @ ConfigurationStoreError::Query { .. } => Self::query(error),
+            error @ ConfigurationStoreError::Decode { .. } => Self::decode(error),
         }
     }
 }

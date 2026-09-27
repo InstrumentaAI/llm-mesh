@@ -3,9 +3,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::services::{
-    ClientIdentitySnapshotPublisher, RawClientAuthenticationSnapshot,
-    build_client_identity_snapshot,
+    ClientIdentitySnapshotPublisher, RawClientAuthenticationRecord,
+    RawClientAuthenticationSnapshot, build_client_identity_snapshot,
 };
+use crate::stores::{ConfigurationStore, StoredClientAuthenticationRecord};
 
 use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceError};
 
@@ -39,6 +40,42 @@ pub struct AuthenticationConfigurationLoader {
     publisher: Arc<dyn ClientIdentitySnapshotPublisher>,
 }
 
+struct StoreBackedClientAuthenticationSource {
+    store: Arc<dyn ConfigurationStore>,
+}
+
+impl StoreBackedClientAuthenticationSource {
+    fn new(store: Arc<dyn ConfigurationStore>) -> Self {
+        Self { store }
+    }
+}
+
+impl From<StoredClientAuthenticationRecord> for RawClientAuthenticationRecord {
+    fn from(record: StoredClientAuthenticationRecord) -> Self {
+        Self {
+            id: record.id,
+            name: record.name,
+            client_type: record.client_type,
+            status: record.status,
+            client_api_key_hash: record.client_api_key_hash,
+            expires_at: record.expires_at,
+            revoked_at: record.revoked_at,
+        }
+    }
+}
+
+#[async_trait]
+impl ClientAuthenticationSource for StoreBackedClientAuthenticationSource {
+    async fn load_clients(
+        &self,
+    ) -> Result<RawClientAuthenticationSnapshot, ConfigurationSourceError> {
+        let clients = self.store.list_clients().await?;
+        Ok(RawClientAuthenticationSnapshot {
+            clients: clients.into_iter().map(Into::into).collect(),
+        })
+    }
+}
+
 /**
 Provides construction and loading behavior for authentication configuration.
 
@@ -57,6 +94,17 @@ impl AuthenticationConfigurationLoader {
         publisher: Arc<dyn ClientIdentitySnapshotPublisher>,
     ) -> Self {
         Self { source, publisher }
+    }
+
+    /// Creates an authentication loader backed by durable configuration storage.
+    pub fn from_store(
+        store: Arc<dyn ConfigurationStore>,
+        publisher: Arc<dyn ClientIdentitySnapshotPublisher>,
+    ) -> Self {
+        Self::new(
+            Arc::new(StoreBackedClientAuthenticationSource::new(store)),
+            publisher,
+        )
     }
 }
 
