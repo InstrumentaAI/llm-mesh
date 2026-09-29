@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use super::ProviderName;
+use super::ProviderId;
 
 /// Provider-independent error categories used by the gateway.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,7 +19,7 @@ pub enum ProviderErrorKind {
 #[error("{provider} provider request failed: {message}")]
 pub struct ProviderError {
     pub kind: ProviderErrorKind,
-    pub provider: ProviderName,
+    pub provider: ProviderId,
     pub status: Option<u16>,
     pub message: String,
 }
@@ -27,7 +27,7 @@ pub struct ProviderError {
 impl ProviderError {
     pub fn new(
         kind: ProviderErrorKind,
-        provider: ProviderName,
+        provider: ProviderId,
         status: Option<u16>,
         message: impl Into<String>,
     ) -> Self {

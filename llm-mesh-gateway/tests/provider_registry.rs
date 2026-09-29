@@ -3,7 +3,7 @@ use std::{collections::HashSet, sync::Arc};
 use async_trait::async_trait;
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
-    providers::{Provider, ProviderError, ProviderName, ProviderRegistry, UnknownProviderName},
+    providers::{Provider, ProviderError, ProviderId, ProviderRegistry, UnknownProvider},
     services::{
         ModelCatalogSnapshotError, ModelRoutingSnapshotError, RawModelCatalogRecord,
         RawModelCatalogSnapshot, RawModelRoutingRecord, RawModelRoutingSnapshot,
@@ -11,11 +11,11 @@ use llm_mesh_gateway::{
     },
 };
 
-struct TestProvider(ProviderName);
+struct TestProvider(ProviderId);
 
 #[async_trait]
 impl Provider for TestProvider {
-    fn name(&self) -> ProviderName {
+    fn id(&self) -> ProviderId {
         self.0
     }
 
@@ -30,26 +30,23 @@ impl Provider for TestProvider {
 /// Verifies that a provider name round-trips through its configuration spelling.
 #[test]
 fn provider_name_parses_its_own_spelling() {
-    for provider in ProviderName::ALL {
-        assert_eq!(ProviderName::try_from(provider.as_str()), Ok(provider));
+    for provider in ProviderId::ALL {
+        assert_eq!(ProviderId::try_from(provider.as_str()), Ok(provider));
     }
 }
 
 /// Verifies that surrounding whitespace and letter case are normalised when parsing.
 #[test]
 fn provider_name_normalises_whitespace_and_case() {
-    assert_eq!(
-        ProviderName::try_from("  OpenAI "),
-        Ok(ProviderName::OpenAi)
-    );
+    assert_eq!(ProviderId::try_from("  OpenAI "), Ok(ProviderId::OpenAi));
 }
 
 /// Verifies that an unrecognised provider is reported rather than silently accepted.
 #[test]
 fn provider_name_rejects_an_unknown_value() {
     assert_eq!(
-        ProviderName::try_from("anthropic"),
-        Err(UnknownProviderName("anthropic".to_owned()))
+        ProviderId::try_from("anthropic"),
+        Err(UnknownProvider("anthropic".to_owned()))
     );
 }
 
@@ -57,13 +54,13 @@ fn provider_name_rejects_an_unknown_value() {
 #[test]
 fn registry_resolves_only_configured_providers() {
     let registry =
-        ProviderRegistry::new([Arc::new(TestProvider(ProviderName::OpenAi)) as Arc<dyn Provider>]);
+        ProviderRegistry::new([Arc::new(TestProvider(ProviderId::OpenAi)) as Arc<dyn Provider>]);
 
-    assert!(registry.get(ProviderName::OpenAi).is_some());
-    assert_eq!(registry.configured(), HashSet::from([ProviderName::OpenAi]));
+    assert!(registry.get(ProviderId::OpenAi).is_some());
+    assert_eq!(registry.configured(), HashSet::from([ProviderId::OpenAi]));
 
     let empty = ProviderRegistry::default();
-    assert!(empty.get(ProviderName::OpenAi).is_none());
+    assert!(empty.get(ProviderId::OpenAi).is_none());
     assert!(empty.is_empty());
 }
 
@@ -87,7 +84,7 @@ fn routing_builder_rejects_a_provider_without_an_adapter() {
         error,
         ModelRoutingSnapshotError::UnconfiguredProvider {
             alias: "small".to_owned(),
-            provider: ProviderName::OpenAi,
+            provider: ProviderId::OpenAi,
         }
     );
 }
@@ -112,7 +109,7 @@ fn model_catalog_builder_rejects_a_provider_without_an_adapter() {
         error,
         ModelCatalogSnapshotError::UnconfiguredProvider {
             model: "gpt-4o".to_owned(),
-            provider: ProviderName::OpenAi,
+            provider: ProviderId::OpenAi,
         }
     );
 }
@@ -128,7 +125,7 @@ fn routing_builder_separates_unknown_from_unconfigured() {
                 provider_model: "m".to_owned(),
             }],
         },
-        &HashSet::from([ProviderName::OpenAi]),
+        &HashSet::from([ProviderId::OpenAi]),
     )
     .err()
     .unwrap();

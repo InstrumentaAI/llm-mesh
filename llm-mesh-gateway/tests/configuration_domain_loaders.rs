@@ -7,7 +7,7 @@ use llm_mesh_gateway::{
         ConfigurationLoader, ConfigurationSourceError, ModelCatalogConfigurationLoader,
         ModelCatalogSource, ModelRoutingConfigurationLoader, ModelRoutingSource,
     },
-    providers::ProviderName,
+    providers::ProviderId,
     services::{
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshotError,
         ModelRoutingPolicyService, ModelRoutingSnapshotError, PolicyService, RawModelCatalogRecord,
@@ -18,8 +18,8 @@ use llm_mesh_gateway::{
 use serde_json::json;
 
 /// The providers a test deployment can call; snapshot validation rejects anything else.
-fn configured_openai() -> HashSet<ProviderName> {
-    HashSet::from([ProviderName::OpenAi])
+fn configured_openai() -> HashSet<ProviderId> {
+    HashSet::from([ProviderId::OpenAi])
 }
 
 struct StaticRoutingSource(RawModelRoutingSnapshot);

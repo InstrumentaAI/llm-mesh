@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::providers::{Provider, ProviderName, ProviderRegistry, default_provider_registry};
+use crate::providers::{Provider, ProviderId, ProviderRegistry, default_provider_registry};
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, ClientIdentitySnapshot,
     InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
@@ -144,8 +144,8 @@ impl AppState {
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured here.
-    pub fn provider(&self, name: ProviderName) -> Option<&dyn Provider> {
-        self.providers.get(name)
+    pub fn provider(&self, id: ProviderId) -> Option<&dyn Provider> {
+        self.providers.get(id)
     }
 
     /// Returns the provider registry supplied to configuration loaders.

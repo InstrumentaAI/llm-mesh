@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use super::{Provider, ProviderName};
+use super::{Provider, ProviderId};
 
 /**
 Holds one usable adapter per configured provider.
@@ -15,13 +15,13 @@ distinction — a catalog entry is accepted only when its provider is present he
 
 ```text
 ProviderRegistry {
-    providers: { ProviderName::OpenAi -> OpenAiProvider },
+    providers: { ProviderId::OpenAi -> OpenAiProvider },
 }
 ```
 */
 #[derive(Default)]
 pub struct ProviderRegistry {
-    providers: HashMap<ProviderName, Arc<dyn Provider>>,
+    providers: HashMap<ProviderId, Arc<dyn Provider>>,
 }
 
 impl ProviderRegistry {
@@ -30,18 +30,18 @@ impl ProviderRegistry {
         Self {
             providers: providers
                 .into_iter()
-                .map(|provider| (provider.name(), provider))
+                .map(|provider| (provider.id(), provider))
                 .collect(),
         }
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured.
-    pub fn get(&self, name: ProviderName) -> Option<&dyn Provider> {
-        self.providers.get(&name).map(AsRef::as_ref)
+    pub fn get(&self, id: ProviderId) -> Option<&dyn Provider> {
+        self.providers.get(&id).map(AsRef::as_ref)
     }
 
     /// Returns the providers this deployment can serve, for snapshot validation.
-    pub fn configured(&self) -> HashSet<ProviderName> {
+    pub fn configured(&self) -> HashSet<ProviderId> {
         self.providers.keys().copied().collect()
     }
 

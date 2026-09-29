@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 use arc_swap::ArcSwap;
 use thiserror::Error;
 
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 use crate::services::routing::RouteTarget;
 
@@ -52,10 +52,7 @@ pub enum ModelCatalogSnapshotError {
     #[error(
         "model '{model}' uses provider '{provider}', which has no configured adapter in this deployment"
     )]
-    UnconfiguredProvider {
-        model: String,
-        provider: ProviderName,
-    },
+    UnconfiguredProvider { model: String, provider: ProviderId },
     #[error("model '{model}' appears more than once")]
     DuplicateModel { model: String },
 }

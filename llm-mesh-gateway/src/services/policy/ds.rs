@@ -3,14 +3,14 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use crate::api::v1::models::ChatCompletionRequest;
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 use crate::services::model_catalog::ModelCatalogProvider;
 use crate::services::routing::{ModelRoutingProvider, RouteTarget};
 
 /// A chat-completion request with its selected provider target.
 #[derive(Debug)]
 pub struct RoutedChatCompletionRequest {
-    pub provider: ProviderName,
+    pub provider: ProviderId,
     pub request: ChatCompletionRequest,
     /// Fallback targets resolved in order; not yet executed on failure. See
     /// `ModelRoutingPolicyService::route` for what "not yet executed" means.

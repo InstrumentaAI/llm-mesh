@@ -3,12 +3,12 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 use arc_swap::ArcSwap;
 use thiserror::Error;
 
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 /// A concrete provider and model an alias or raw name resolves to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteTarget {
-    pub provider: ProviderName,
+    pub provider: ProviderId,
     pub provider_model: String,
 }
 
@@ -52,10 +52,7 @@ pub enum ModelRoutingSnapshotError {
     #[error(
         "model-routing alias '{alias}' uses provider '{provider}', which has no configured adapter in this deployment"
     )]
-    UnconfiguredProvider {
-        alias: String,
-        provider: ProviderName,
-    },
+    UnconfiguredProvider { alias: String, provider: ProviderId },
     #[error("model-routing alias '{alias}' appears more than once")]
     DuplicateAlias { alias: String },
 }

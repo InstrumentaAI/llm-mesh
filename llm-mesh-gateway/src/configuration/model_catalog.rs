@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
 
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 use crate::services::{
     ModelCatalogSnapshotPublisher, RawModelCatalogSnapshot, build_model_catalog_snapshot,
@@ -21,14 +21,14 @@ pub struct ModelCatalogConfigurationLoader {
     source: Arc<dyn ModelCatalogSource>,
     publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
     /// Providers this deployment can call; a record naming any other is rejected.
-    configured_providers: HashSet<ProviderName>,
+    configured_providers: HashSet<ProviderId>,
 }
 
 impl ModelCatalogConfigurationLoader {
     pub fn new(
         source: Arc<dyn ModelCatalogSource>,
         publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
-        configured_providers: HashSet<ProviderName>,
+        configured_providers: HashSet<ProviderId>,
     ) -> Self {
         Self {
             source,

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use reqwest::{Client, StatusCode};
 use serde_json::Value;
 
-use super::{Provider, ProviderError, ProviderErrorKind, ProviderName, ProviderRegistry};
+use super::{Provider, ProviderError, ProviderErrorKind, ProviderId, ProviderRegistry};
 use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -95,8 +95,8 @@ impl OpenAiProvider {
 
 #[async_trait]
 impl Provider for OpenAiProvider {
-    fn name(&self) -> ProviderName {
-        ProviderName::OpenAi
+    fn id(&self) -> ProviderId {
+        ProviderId::OpenAi
     }
 
     async fn chat_completion(
@@ -106,7 +106,7 @@ impl Provider for OpenAiProvider {
         if self.configuration.api_key.trim().is_empty() {
             return Err(ProviderError::new(
                 ProviderErrorKind::Authentication,
-                self.name(),
+                self.id(),
                 None,
                 "OpenAI API key is not configured",
             ));
@@ -130,7 +130,7 @@ impl Provider for OpenAiProvider {
             } else {
                 ProviderErrorKind::ProviderUnavailable
             };
-            ProviderError::new(kind, self.name(), None, error.to_string())
+            ProviderError::new(kind, self.id(), None, error.to_string())
         })?;
 
         let status = response.status();
@@ -138,7 +138,7 @@ impl Provider for OpenAiProvider {
             let body = response.json::<Value>().await.unwrap_or(Value::Null);
             return Err(ProviderError::new(
                 Self::error_kind(status),
-                self.name(),
+                self.id(),
                 Some(status.as_u16()),
                 Self::provider_message(&body),
             ));
@@ -147,7 +147,7 @@ impl Provider for OpenAiProvider {
         response.json().await.map_err(|error| {
             ProviderError::new(
                 ProviderErrorKind::Unknown,
-                self.name(),
+                self.id(),
                 Some(status.as_u16()),
                 format!("failed to decode OpenAI response: {error}"),
             )

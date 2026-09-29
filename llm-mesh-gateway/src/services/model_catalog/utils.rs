@@ -9,7 +9,7 @@ use super::ds::{
     InMemoryModelCatalogProvider, ModelCatalogSnapshot, ModelCatalogSnapshotError,
     RawModelCatalogSnapshot,
 };
-use crate::{providers::ProviderName, services::routing::RouteTarget};
+use crate::{providers::ProviderId, services::routing::RouteTarget};
 
 /// Supplies the current immutable model catalog to policy evaluation.
 pub trait ModelCatalogProvider: Send + Sync {
@@ -70,7 +70,7 @@ impl ModelCatalogSnapshotPublisher for InMemoryModelCatalogProvider {
 /// Validates raw model configuration and builds one immutable catalog snapshot.
 pub fn build_model_catalog_snapshot(
     raw: RawModelCatalogSnapshot,
-    configured: &HashSet<ProviderName>,
+    configured: &HashSet<ProviderId>,
 ) -> Result<ModelCatalogSnapshot, ModelCatalogSnapshotError> {
     let mut model_names = HashSet::with_capacity(raw.models.len());
     let mut models = Vec::with_capacity(raw.models.len());
@@ -89,7 +89,7 @@ pub fn build_model_catalog_snapshot(
             return Err(ModelCatalogSnapshotError::EmptyProviderModel { model });
         }
 
-        let Ok(provider) = ProviderName::try_from(record.provider.as_str()) else {
+        let Ok(provider) = ProviderId::try_from(record.provider.as_str()) else {
             return Err(ModelCatalogSnapshotError::UnsupportedProvider {
                 model,
                 provider: record.provider,

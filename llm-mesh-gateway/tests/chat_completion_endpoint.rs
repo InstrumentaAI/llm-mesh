@@ -6,7 +6,7 @@ use axum::{
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
-    providers::{Provider, ProviderError, ProviderName, ProviderRegistry},
+    providers::{Provider, ProviderError, ProviderId, ProviderRegistry},
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
@@ -49,8 +49,8 @@ struct TestProvider;
 
 #[async_trait]
 impl Provider for TestProvider {
-    fn name(&self) -> ProviderName {
-        ProviderName::OpenAi
+    fn id(&self) -> ProviderId {
+        ProviderId::OpenAi
     }
 
     async fn chat_completion(
@@ -103,7 +103,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicBool
     let known_models = ModelCatalogSnapshot::new([(
         "gpt-4o-mini".to_owned(),
         RouteTarget {
-            provider: ProviderName::OpenAi,
+            provider: ProviderId::OpenAi,
             provider_model: "gpt-4o-mini".to_owned(),
         },
     )]);

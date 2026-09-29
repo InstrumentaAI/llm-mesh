@@ -6,7 +6,7 @@ use axum::{
 use serde::Serialize;
 
 use crate::{
-    providers::{ProviderError, ProviderErrorKind, ProviderName},
+    providers::{ProviderError, ProviderErrorKind, ProviderId},
     services::{AuthenticationError, PolicyError, UsageError},
 };
 
@@ -18,7 +18,7 @@ pub enum ChatCompletionApiError {
     Policy(PolicyError),
     Provider(ProviderError),
     /// Routing resolved to a provider this deployment has no configured adapter for.
-    ProviderNotConfigured(ProviderName),
+    ProviderNotConfigured(ProviderId),
     Usage(UsageError),
 }
 

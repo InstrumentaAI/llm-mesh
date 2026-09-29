@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
 
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 use crate::services::{
     ModelRoutingSnapshotPublisher, RawModelRoutingSnapshot, build_model_routing_snapshot,
@@ -21,14 +21,14 @@ pub struct ModelRoutingConfigurationLoader {
     source: Arc<dyn ModelRoutingSource>,
     publisher: Arc<dyn ModelRoutingSnapshotPublisher>,
     /// Providers this deployment can call; a record naming any other is rejected.
-    configured_providers: HashSet<ProviderName>,
+    configured_providers: HashSet<ProviderId>,
 }
 
 impl ModelRoutingConfigurationLoader {
     pub fn new(
         source: Arc<dyn ModelRoutingSource>,
         publisher: Arc<dyn ModelRoutingSnapshotPublisher>,
-        configured_providers: HashSet<ProviderName>,
+        configured_providers: HashSet<ProviderId>,
     ) -> Self {
         Self {
             source,

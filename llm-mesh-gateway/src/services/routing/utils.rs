@@ -9,7 +9,7 @@ use super::ds::{
     InMemoryModelRoutingProvider, ModelRoutingSnapshot, ModelRoutingSnapshotError,
     RawModelRoutingSnapshot, RouteTarget,
 };
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 /// Supplies the current immutable model-routing snapshot to policy evaluation.
 pub trait ModelRoutingProvider: Send + Sync {
@@ -77,7 +77,7 @@ snapshot active.
 */
 pub fn build_model_routing_snapshot(
     raw: RawModelRoutingSnapshot,
-    configured: &HashSet<ProviderName>,
+    configured: &HashSet<ProviderId>,
 ) -> Result<ModelRoutingSnapshot, ModelRoutingSnapshotError> {
     let mut aliases = HashSet::with_capacity(raw.routes.len());
     let mut routes = Vec::with_capacity(raw.routes.len());
@@ -96,7 +96,7 @@ pub fn build_model_routing_snapshot(
             return Err(ModelRoutingSnapshotError::EmptyProviderModel { alias });
         }
 
-        let Ok(provider) = ProviderName::try_from(record.provider.as_str()) else {
+        let Ok(provider) = ProviderId::try_from(record.provider.as_str()) else {
             return Err(ModelRoutingSnapshotError::UnsupportedProvider {
                 alias,
                 provider: record.provider,
