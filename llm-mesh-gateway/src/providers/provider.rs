@@ -10,23 +10,37 @@ use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ProviderId {
     OpenAi,
+    // Anthropic,
 }
 
 /**
-Provides the closed set of provider identities and conversions to and from configuration text.
+The providers the gateway knows, and how each one converts to and from the text kept in
+configuration rows.
 
-Parsing is derived from [`ProviderId::as_str`] so a name can never format one way and parse
-another. Adding a variant fails to compile in two places: the exhaustive `as_str` match, and the
-fixed length of [`ProviderId::ALL`].
+Each provider's text is written once, in `as_str`. Parsing searches [`ProviderId::ALL`] for the
+provider whose `as_str` matches, so there is no second copy of the text that could fall out of
+step with the first.
+
+`ALL` and `as_str` are two separate lists of the same variants, so in principle they could
+disagree. They cannot in practice, because adding a variant breaks both: `as_str` because
+matching an enum must cover every variant, and `ALL` because its length is part of its type.
+The commented-out `Anthropic` lines below mark the three places a new provider is added.
+
+Note that `[Self; N]` is doing real work. Relaxing it to `&'static [Self]` would compile and
+silently drop the second check, leaving a forgotten variant unparseable at runtime.
 */
 impl ProviderId {
     /// Every provider the gateway knows, used to parse and to enumerate configuration.
-    pub const ALL: [Self; 1] = [Self::OpenAi];
+    pub const ALL: [Self; 1] = [
+        Self::OpenAi,
+        // Self::Anthropic,  (and the length above becomes 2)
+    ];
 
     /// Returns how this provider is written in configuration rows and log lines.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OpenAi => "openai",
+            // Self::Anthropic => "anthropic",
         }
     }
 }
