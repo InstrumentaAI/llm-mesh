@@ -144,7 +144,7 @@ impl AppState {
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured here.
-    pub fn provider_for(&self, name: ProviderName) -> Option<&dyn Provider> {
+    pub fn provider(&self, name: ProviderName) -> Option<&dyn Provider> {
         self.providers.get(name)
     }
 

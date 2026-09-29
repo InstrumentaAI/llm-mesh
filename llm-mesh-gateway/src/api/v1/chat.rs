@@ -29,9 +29,12 @@ async fn create(
     let routed = state.policy_service().route(request).await?;
 
     // A routed provider with no adapter is a gateway misconfiguration, not a bad request.
-    let provider = state.provider_for(routed.provider).ok_or(
-        ChatCompletionApiError::ProviderNotConfigured(routed.provider),
-    )?;
+    let provider =
+        state
+            .provider(routed.provider)
+            .ok_or(ChatCompletionApiError::ProviderNotConfigured(
+                routed.provider,
+            ))?;
 
     let response = provider.chat_completion(&routed.request).await?;
     state
