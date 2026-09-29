@@ -169,3 +169,6 @@ pub fn default_provider_registry() -> ProviderRegistry {
 
     ProviderRegistry::new(providers)
 }
+
+#[cfg(test)]
+mod tests;
