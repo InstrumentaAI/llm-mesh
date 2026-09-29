@@ -20,7 +20,9 @@ pub trait ModelRoutingSource: Send + Sync {
 pub struct ModelRoutingConfigurationLoader {
     source: Arc<dyn ModelRoutingSource>,
     publisher: Arc<dyn ModelRoutingSnapshotPublisher>,
-    /// Providers this deployment can call; a record naming any other is rejected.
+    /// Providers this deployment has a usable adapter for. A record whose provider is
+    /// absent from this set fails validation, so no snapshot is published for
+    /// configuration the gateway could not serve.
     configured_providers: HashSet<ProviderId>,
 }
 

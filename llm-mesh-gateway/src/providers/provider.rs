@@ -23,7 +23,7 @@ impl ProviderId {
     /// Every provider the gateway knows, used to parse and to enumerate configuration.
     pub const ALL: [Self; 1] = [Self::OpenAi];
 
-    /// Returns the stable configuration and log spelling of this provider.
+    /// Returns how this provider is written in configuration rows and log lines.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OpenAi => "openai",

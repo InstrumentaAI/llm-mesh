@@ -40,7 +40,7 @@ impl ProviderRegistry {
         self.providers.get(&id).map(AsRef::as_ref)
     }
 
-    /// Returns the providers this deployment can serve, for snapshot validation.
+    /// Returns the providers that have a usable adapter, for snapshot validation.
     pub fn configured(&self) -> HashSet<ProviderId> {
         self.providers.keys().copied().collect()
     }
