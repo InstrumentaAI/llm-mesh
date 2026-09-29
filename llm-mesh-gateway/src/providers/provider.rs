@@ -11,6 +11,12 @@ use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 pub enum ProviderId {
     OpenAi,
     // Anthropic,
+    // Groq,
+    //
+    // A provider is whoever serves the request, not whoever made the model. An
+    // open-weights model such as "meta-llama/Llama-3.3-70B-Instruct" can be hosted by any
+    // number of providers -- Together, Fireworks, Groq, DeepInfra, Bedrock -- so the model
+    // name on its own does not identify one.
 }
 
 /**
@@ -24,7 +30,7 @@ step with the first.
 `ALL` and `as_str` are two separate lists of the same variants, so in principle they could
 disagree. They cannot in practice, because adding a variant breaks both: `as_str` because
 matching an enum must cover every variant, and `ALL` because its length is part of its type.
-The commented-out `Anthropic` lines below mark the three places a new provider is added.
+The commented-out lines below mark the three places a new provider is added.
 
 Note that `[Self; N]` is doing real work. Relaxing it to `&'static [Self]` would compile and
 silently drop the second check, leaving a forgotten variant unparseable at runtime.
@@ -33,14 +39,14 @@ impl ProviderId {
     /// Every provider the gateway knows, used to parse and to enumerate configuration.
     pub const ALL: [Self; 1] = [
         Self::OpenAi,
-        // Self::Anthropic,  (and the length above becomes 2)
+        // Self::Groq,  (and the length above becomes 2)
     ];
 
     /// Returns how this provider is written in configuration rows and log lines.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OpenAi => "openai",
-            // Self::Anthropic => "anthropic",
+            // Self::Groq => "groq",
         }
     }
 }
