@@ -2,7 +2,7 @@ use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 
 use thiserror::Error;
 use tokio::sync::{oneshot, watch};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::{
     app_state::AppState,
@@ -20,16 +20,6 @@ will cut off requests that had time left; that is unavoidable while the grace pe
 shorter of the two, and it is why the worker is stopped before the drain rather than after it.
 */
 const DRAIN_DEADLINE: Duration = Duration::from_secs(20);
-
-/**
-How long shutdown waits for the configuration worker after the drain ends.
-
-The worker checks for shutdown between reloads, so a load already in flight runs to
-completion, and loads have no timeout of their own. Bounding the wait keeps a hung source from
-undoing the bound on the drain. Together with [`DRAIN_DEADLINE`] this stays inside the 30
-seconds orchestrators commonly allow.
-*/
-const WORKER_STOP_DEADLINE: Duration = Duration::from_secs(5);
 
 /**
 Owns the gateway's configuration and HTTP-server lifecycle.
@@ -91,9 +81,8 @@ impl GatewayApplication {
             "llm-mesh gateway started"
         );
 
-        // Shutdown runs in two phases so each one is visible here rather than implied.
-        // Draining starts only once `drain_tx` fires, which lets the first signal stop the
-        // configuration worker before the drain rather than after it.
+        // Draining starts only when `drain_tx` fires, which is what lets the worker be
+        // stopped first rather than after the drain.
         let (drain_tx, drain_rx) = oneshot::channel();
         // `into_future` because the server is polled in two places below; it implements
         // `IntoFuture` rather than `Future`, so `.await` alone would not allow that.
@@ -102,62 +91,69 @@ impl GatewayApplication {
                 let _ = drain_rx.await;
             })
             .into_future();
-        tokio::pin!(server);
+        tokio::pin!(server, configuration_task);
 
-        let server_result = tokio::select! {
-            // Serving happens here: `select!` polls this branch, which is what drives the
-            // accept loop. It cannot actually complete first -- `serve` returns only once
-            // its shutdown future does, and that waits on `drain_tx`, which only the arm
-            // below sends on.
-            result = &mut server => result,
-            () = shutdown_signal() => {
-                // Phase one. The worker stops now, so a rolling restart cannot kill it
-                // mid-reload while requests are still draining.
-                let _ = shutdown_tx.send(true);
-                let _ = drain_tx.send(());
-
-                // Phase two. Draining has no deadline of its own and a caller can raise a
-                // single request's timeout, so it is abandoned on a second signal or at
-                // DRAIN_DEADLINE. Abandoning it stops *waiting*; it does not itself end
-                // in-flight connections, because axum runs each on its own task. Those end
-                // when the runtime shuts down as `main` returns. Keeping this a normal
-                // return is what lets destructors run and logs flush.
-                tokio::select! {
-                    result = &mut server => result,
-                    () = shutdown_signal() => {
-                        warn!("second shutdown signal received; abandoning the drain");
-                        Ok(())
-                    }
-                    () = tokio::time::sleep(DRAIN_DEADLINE) => {
-                        warn!(
-                            deadline_seconds = DRAIN_DEADLINE.as_secs(),
-                            "requests still in flight at the shutdown deadline; abandoning the drain"
-                        );
-                        Ok(())
-                    }
-                }
-            }
+        // Serving happens in this `select!`: polling the server branch is what drives the
+        // accept loop. That branch cannot complete first, because `serve` returns only once
+        // its shutdown future does, and that waits on `drain_tx`.
+        let stop = tokio::select! {
+            result = &mut server => return result.map_err(GatewayApplicationError::from),
+            joined = &mut configuration_task => Stop::WorkerEnded(joined),
+            () = shutdown_signal() => Stop::Signalled,
         };
 
-        // Harmless when phase one already sent, and keeps the worker from outliving this
-        // function if `serve` ever gains a path that returns without one.
-        let _ = shutdown_tx.send(true);
-
-        // The worker only observes shutdown between reloads, and a load has no timeout of
-        // its own, so a hung source would otherwise block here for as long as it hangs --
-        // undoing the bound placed on the drain above. Past the deadline the handle is
-        // dropped, leaving the task to the runtime.
-        match tokio::time::timeout(WORKER_STOP_DEADLINE, configuration_task).await {
-            Ok(joined) => joined?,
-            Err(_) => warn!(
-                deadline_seconds = WORKER_STOP_DEADLINE.as_secs(),
-                "configuration worker did not stop within the deadline; abandoning it"
-            ),
+        if let Stop::WorkerEnded(_) = &stop {
+            // The worker runs until shutdown, so reaching here means it panicked or exited
+            // early. Serving on would mean serving a snapshot that can never be refreshed,
+            // so the gateway drains and then fails, letting the orchestrator replace it.
+            error!("configuration worker stopped before shutdown; shutting the gateway down");
         }
 
+        // Stop the worker before draining rather than after. Draining waits for in-flight
+        // requests and a request waiting on a provider can outlast the grace period, so
+        // signalling afterwards would leave the worker to be killed mid-reload.
+        let _ = shutdown_tx.send(true);
+        let _ = drain_tx.send(());
+
+        // Draining has no deadline of its own and a caller can raise a single request's
+        // timeout, so it is abandoned on a second signal or at DRAIN_DEADLINE. Abandoning
+        // stops *waiting*; it does not itself end in-flight connections, because axum runs
+        // each on its own task. Those end when the runtime shuts down as `main` returns.
+        let server_result = tokio::select! {
+            result = &mut server => result,
+            () = shutdown_signal() => {
+                warn!("second shutdown signal received; abandoning the drain");
+                Ok(())
+            }
+            () = tokio::time::sleep(DRAIN_DEADLINE) => {
+                warn!(
+                    deadline_seconds = DRAIN_DEADLINE.as_secs(),
+                    "requests still in flight at the shutdown deadline; abandoning the drain"
+                );
+                Ok(())
+            }
+        };
         server_result?;
-        Ok(())
+
+        // The worker is not waited on here. Its state is in memory and the process is about
+        // to exit, so there is nothing to finish; waiting would only let a hung load hold
+        // shutdown open past the deadline the drain just respected.
+        match stop {
+            Stop::Signalled => Ok(()),
+            Stop::WorkerEnded(joined) => {
+                joined?;
+                Err(GatewayApplicationError::ConfigurationWorkerStopped)
+            }
+        }
     }
+}
+
+/// Why [`GatewayApplication::run`] left its serving loop.
+enum Stop {
+    /// The process was asked to terminate.
+    Signalled,
+    /// The configuration worker ended on its own, which it only does by failing.
+    WorkerEnded(Result<(), tokio::task::JoinError>),
 }
 
 /** Failures encountered while constructing or running the gateway application. */
@@ -171,13 +167,16 @@ pub enum GatewayApplicationError {
     Io(#[from] std::io::Error),
     #[error("configuration task failed: {0}")]
     ConfigurationTask(#[from] tokio::task::JoinError),
+    #[error("the configuration worker stopped before shutdown")]
+    ConfigurationWorkerStopped,
 }
 
 /**
 Completes when the process is asked to terminate.
 
-Without this the server only returns on an accept-layer error, so the configuration worker is
-never signalled and a rolling restart kills it mid-reload.
+`axum::serve` never completes on its own, so without a signal to wait on there is nothing to
+end the serving loop: in-flight requests are killed with the process and the configuration
+worker is never told to stop.
 */
 async fn shutdown_signal() {
     let interrupt = async {
