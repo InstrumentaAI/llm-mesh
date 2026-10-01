@@ -52,6 +52,14 @@ impl PostgresConfigurationStore {
         Ok(Self::new(pool))
     }
 
+    /// Creates a store without connecting until its first query.
+    pub fn connect_lazy(database_url: &str) -> Result<Self, ConfigurationStoreError> {
+        let pool = PgPoolOptions::new()
+            .connect_lazy(database_url)
+            .map_err(Self::map_connection_error)?;
+        Ok(Self::new(pool))
+    }
+
     fn map_connection_error(error: sqlx::Error) -> ConfigurationStoreError {
         match error {
             error @ sqlx::Error::PoolTimedOut => ConfigurationStoreError::timeout("connect", error),
