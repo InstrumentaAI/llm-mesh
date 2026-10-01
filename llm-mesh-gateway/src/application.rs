@@ -94,9 +94,13 @@ impl GatewayApplication {
             .into_future();
         tokio::pin!(server, configuration_task);
 
-        // Serving happens in this `select!`: polling the server branch is what drives the
-        // accept loop. That branch cannot complete first, because `serve` returns only once
-        // its shutdown future does, and that waits on `drain_tx`.
+        // The server branch below is what actually runs the gateway: a future does nothing
+        // until something polls it, and `select!` polls every branch. Remove that branch and
+        // the gateway stops answering requests.
+        //
+        // It is never the branch that finishes, though. `serve` returns only once the future
+        // given to `with_graceful_shutdown` completes, and that one waits on `drain_rx`,
+        // which nothing sends to until further down.
         let stop = tokio::select! {
             result = &mut server => return result.map_err(GatewayApplicationError::from),
             joined = &mut configuration_task => Stop::WorkerEnded(joined),
@@ -104,9 +108,11 @@ impl GatewayApplication {
         };
 
         if let Stop::WorkerEnded(_) = &stop {
-            // The worker runs until shutdown, so reaching here means it panicked or exited
-            // early. Serving on would mean serving a snapshot that can never be refreshed,
-            // so the gateway drains and then fails, letting the orchestrator replace it.
+            // The worker runs until it is told to stop, and it has not been told yet, so
+            // getting here means it panicked or returned early. Nothing else loads
+            // configuration, so carrying on would mean serving whatever snapshot is already
+            // in memory for as long as the pod lives, with no way to update it. Shut down
+            // instead and let the orchestrator start a replacement.
             error!("configuration worker stopped before shutdown; shutting the gateway down");
         }
 
