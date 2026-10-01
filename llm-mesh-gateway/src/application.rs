@@ -15,9 +15,9 @@ use crate::{
 How long shutdown waits for in-flight requests before abandoning them.
 
 Shorter than the 30 seconds orchestrators commonly allow, so the process ends on its own terms
-rather than being killed. It is also shorter than a provider call's own timeout, so shutdown
-will cut off requests that had time left; that is unavoidable while the grace period is the
-shorter of the two, and it is why the worker is stopped before the drain rather than after it.
+rather than being killed. That also makes it shorter than a provider call's own timeout, so
+shutdown will cut off requests that had time left; unavoidable while the grace period is the
+shorter of the two.
 */
 const DRAIN_DEADLINE: Duration = Duration::from_secs(20);
 
@@ -63,8 +63,9 @@ impl GatewayApplication {
     /**
     Runs configuration loading in the background and serves the gateway.
 
-    The listener starts while readiness is false. The configuration manager changes readiness
-    to true only after every registered loader completes its initial load.
+    The listener starts while readiness is false; each configuration domain reports ready once
+    it has published a snapshot. Serving ends on `SIGINT` or `SIGTERM`, or if the configuration
+    worker stops on its own, which it only does by failing.
     */
     pub async fn run(self) -> Result<(), GatewayApplicationError> {
         let listener = tokio::net::TcpListener::bind(self.address).await?;
