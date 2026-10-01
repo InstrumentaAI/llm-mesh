@@ -105,6 +105,10 @@ impl GatewayApplication {
         tokio::pin!(server);
 
         let server_result = tokio::select! {
+            // Serving happens here: `select!` polls this branch, which is what drives the
+            // accept loop. It cannot actually complete first -- `serve` returns only once
+            // its shutdown future does, and that waits on `drain_tx`, which only the arm
+            // below sends on.
             result = &mut server => result,
             () = shutdown_signal() => {
                 // Phase one. The worker stops now, so a rolling restart cannot kill it
@@ -135,7 +139,8 @@ impl GatewayApplication {
             }
         };
 
-        // Covers the server returning without a signal, when phase one never ran.
+        // Harmless when phase one already sent, and keeps the worker from outliving this
+        // function if `serve` ever gains a path that returns without one.
         let _ = shutdown_tx.send(true);
 
         // The worker only observes shutdown between reloads, and a load has no timeout of
