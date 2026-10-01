@@ -1,12 +1,14 @@
-use std::time::SystemTime;
+use std::{env, time::SystemTime};
 
 use async_trait::async_trait;
 use sqlx::{PgPool, postgres::PgPoolOptions};
+use thiserror::Error;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord};
 
+const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const LIST_CLIENTS_OPERATION: &str = "list_clients";
 
 const LIST_CLIENTS_QUERY: &str = r#"
@@ -37,6 +39,15 @@ pub struct PostgresConfigurationStore {
     pool: PgPool,
 }
 
+/// Failures encountered while constructing a PostgreSQL configuration store.
+#[derive(Debug, Error)]
+pub enum PostgresConfigurationStoreBuildError {
+    #[error("failed to load PostgreSQL database URL: {0}")]
+    DatabaseUrl(#[from] env::VarError),
+    #[error("failed to initialize PostgreSQL configuration store: {0}")]
+    Store(#[from] ConfigurationStoreError),
+}
+
 impl PostgresConfigurationStore {
     /// Creates a store over an existing PostgreSQL pool.
     pub fn new(pool: PgPool) -> Self {
@@ -58,6 +69,12 @@ impl PostgresConfigurationStore {
             .connect_lazy(database_url)
             .map_err(Self::map_connection_error)?;
         Ok(Self::new(pool))
+    }
+
+    /// Creates a lazy PostgreSQL store from this implementation's environment configuration.
+    pub fn from_env() -> Result<Self, PostgresConfigurationStoreBuildError> {
+        let database_url = env::var(DATABASE_URL_ENV)?;
+        Ok(Self::connect_lazy(&database_url)?)
     }
 
     fn map_connection_error(error: sqlx::Error) -> ConfigurationStoreError {

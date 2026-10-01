@@ -9,7 +9,7 @@ mod usage_factory;
 pub use configuration::{
     ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
 };
-pub use postgres::PostgresConfigurationStore;
+pub use postgres::{PostgresConfigurationStore, PostgresConfigurationStoreBuildError};
 pub use redis::RedisUsageStore;
 pub use usage::UsageStore;
 pub use usage::UsageStoreError;

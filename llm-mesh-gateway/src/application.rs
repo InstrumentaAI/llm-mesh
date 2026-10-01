@@ -1,4 +1,4 @@
-use std::{env, net::SocketAddr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use thiserror::Error;
 use tokio::sync::watch;
@@ -12,12 +12,11 @@ use crate::{
     },
     routes::router,
     stores::{
-        ConfigurationStore, ConfigurationStoreError, PostgresConfigurationStore,
+        ConfigurationStore, PostgresConfigurationStore, PostgresConfigurationStoreBuildError,
         UsageStoreBuildError,
     },
 };
 
-const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const CONFIGURATION_RELOAD_INTERVAL: Duration = Duration::from_secs(30);
 
 /**
@@ -54,11 +53,7 @@ impl GatewayApplication {
     implemented; `main` remains unchanged when a new loader is registered.
     */
     pub async fn from_defaults(address: SocketAddr) -> Result<Self, GatewayApplicationError> {
-        let database_url = env::var(DATABASE_URL_ENV)?;
-        let store: Arc<dyn ConfigurationStore> = Arc::new(
-            PostgresConfigurationStore::connect_lazy(&database_url)
-                .map_err(GatewayApplicationError::ConfigurationStore)?,
-        );
+        let store: Arc<dyn ConfigurationStore> = Arc::new(PostgresConfigurationStore::from_env()?);
         let snapshots = ConfigurationSnapshotProviders::default();
         let authentication_loader: Arc<dyn ConfigurationLoader> = Arc::new(
             AuthenticationConfigurationLoader::from_store(store, snapshots.client_identities()),
@@ -101,10 +96,8 @@ impl GatewayApplication {
 /** Failures encountered while constructing or running the gateway application. */
 #[derive(Debug, Error)]
 pub enum GatewayApplicationError {
-    #[error("failed to load DATABASE_URL: {0}")]
-    DatabaseUrl(#[from] env::VarError),
-    #[error("failed to initialize PostgreSQL configuration store: {0}")]
-    ConfigurationStore(#[source] ConfigurationStoreError),
+    #[error(transparent)]
+    ConfigurationStore(#[from] PostgresConfigurationStoreBuildError),
     #[error(transparent)]
     UsageStore(#[from] UsageStoreBuildError),
     #[error(transparent)]
