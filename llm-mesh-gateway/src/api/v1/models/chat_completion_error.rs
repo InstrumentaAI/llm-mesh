@@ -17,7 +17,8 @@ pub enum ChatCompletionApiError {
     Authentication(AuthenticationError),
     Policy(PolicyError),
     Provider(ProviderError),
-    /// Routing resolved to a provider this deployment has no configured adapter for.
+    /// Routing chose a provider the gateway supports, but this deployment has not set it up
+    /// (for example, its API key is missing), so no request was sent.
     ProviderNotConfigured(ProviderId),
     Usage(UsageError),
 }

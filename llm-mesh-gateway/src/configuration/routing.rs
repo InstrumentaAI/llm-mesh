@@ -1,8 +1,6 @@
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
-
-use crate::providers::ProviderId;
 
 use crate::services::{
     ModelRoutingSnapshotPublisher, RawModelRoutingSnapshot, build_model_routing_snapshot,
@@ -20,23 +18,14 @@ pub trait ModelRoutingSource: Send + Sync {
 pub struct ModelRoutingConfigurationLoader {
     source: Arc<dyn ModelRoutingSource>,
     publisher: Arc<dyn ModelRoutingSnapshotPublisher>,
-    /// Providers this deployment has a usable adapter for. A record whose provider is
-    /// absent from this set fails validation, so no snapshot is published for
-    /// configuration the gateway could not serve.
-    configured_providers: HashSet<ProviderId>,
 }
 
 impl ModelRoutingConfigurationLoader {
     pub fn new(
         source: Arc<dyn ModelRoutingSource>,
         publisher: Arc<dyn ModelRoutingSnapshotPublisher>,
-        configured_providers: HashSet<ProviderId>,
     ) -> Self {
-        Self {
-            source,
-            publisher,
-            configured_providers,
-        }
+        Self { source, publisher }
     }
 }
 
@@ -48,7 +37,7 @@ impl ConfigurationLoader for ModelRoutingConfigurationLoader {
 
     async fn load(&self) -> Result<(), ConfigurationLoaderError> {
         let raw = self.source.load_routes().await?;
-        let snapshot = build_model_routing_snapshot(raw, &self.configured_providers)?;
+        let snapshot = build_model_routing_snapshot(raw)?;
         self.publisher.publish(snapshot);
         Ok(())
     }

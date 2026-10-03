@@ -24,9 +24,8 @@ impl OpenAiProviderConfiguration {
     /**
     Loads the OpenAI configuration from the process environment.
 
-    Returns `None` when no API key is present. A provider that cannot be called must not be
-    registered, because snapshot validation treats a registered provider as one this deployment
-    can serve.
+    Returns `None` when no API key is present, so the provider is left out of the registry
+    rather than registered in a state where every call would fail.
     */
     pub fn from_env() -> Option<Self> {
         let api_key = env::var("OPENAI_API_KEY").ok()?;

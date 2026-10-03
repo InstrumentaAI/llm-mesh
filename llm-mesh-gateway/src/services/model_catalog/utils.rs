@@ -70,7 +70,6 @@ impl ModelCatalogSnapshotPublisher for InMemoryModelCatalogProvider {
 /// Validates raw model configuration and builds one immutable catalog snapshot.
 pub fn build_model_catalog_snapshot(
     raw: RawModelCatalogSnapshot,
-    configured: &HashSet<ProviderId>,
 ) -> Result<ModelCatalogSnapshot, ModelCatalogSnapshotError> {
     let mut model_names = HashSet::with_capacity(raw.models.len());
     let mut models = Vec::with_capacity(raw.models.len());
@@ -95,9 +94,6 @@ pub fn build_model_catalog_snapshot(
                 provider: record.provider,
             });
         };
-        if !configured.contains(&provider) {
-            return Err(ModelCatalogSnapshotError::UnconfiguredProvider { model, provider });
-        }
 
         models.push((
             model,

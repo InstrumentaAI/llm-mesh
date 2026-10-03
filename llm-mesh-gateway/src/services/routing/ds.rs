@@ -49,10 +49,6 @@ pub enum ModelRoutingSnapshotError {
     EmptyProviderModel { alias: String },
     #[error("model-routing alias '{alias}' uses unsupported provider '{provider}'")]
     UnsupportedProvider { alias: String, provider: String },
-    #[error(
-        "model-routing alias '{alias}' uses provider '{provider}', which has no configured adapter in this deployment"
-    )]
-    UnconfiguredProvider { alias: String, provider: ProviderId },
     #[error("model-routing alias '{alias}' appears more than once")]
     DuplicateAlias { alias: String },
 }

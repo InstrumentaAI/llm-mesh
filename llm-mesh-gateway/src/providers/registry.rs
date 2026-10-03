@@ -1,7 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
 use super::{Provider, ProviderId};
 
@@ -9,9 +6,9 @@ use super::{Provider, ProviderId};
 Holds one usable adapter per configured provider.
 
 Only providers the gateway can actually call are registered: an adapter whose credentials are
-absent is never inserted, so [`ProviderRegistry::configured`] answers "can this deployment serve
-this provider", not "does this build know the name". Snapshot validation depends on that
-distinction — a catalog entry is accepted only when its provider is present here.
+absent is never inserted, so a lookup answers "can this deployment call this provider", not "does
+this build know the name". A routed provider missing from the registry is reported to the
+caller as `ProviderNotConfigured`.
 
 ```text
 ProviderRegistry {
@@ -38,11 +35,6 @@ impl ProviderRegistry {
     /// Returns the adapter for a routed provider, or `None` when it is not configured.
     pub fn get(&self, id: ProviderId) -> Option<&dyn Provider> {
         self.providers.get(&id).map(AsRef::as_ref)
-    }
-
-    /// Returns the providers that have a usable adapter, for snapshot validation.
-    pub fn configured(&self) -> HashSet<ProviderId> {
-        self.providers.keys().copied().collect()
     }
 
     /// Returns whether any provider is configured at all.

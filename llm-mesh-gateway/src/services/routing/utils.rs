@@ -70,14 +70,13 @@ impl ModelRoutingSnapshotPublisher for InMemoryModelRoutingProvider {
 /**
 Validates raw routing configuration and builds one immutable snapshot.
 
-`configured` is the set of providers this deployment can actually call. An alias naming a
-provider outside it is rejected, so a gateway never reports ready while holding routes it cannot
-serve. The complete candidate is rejected when any record is invalid, leaving the last-known-good
-snapshot active.
+The complete candidate is rejected when any record is invalid, leaving the last-known-good
+snapshot active. A provider without credentials in this deployment is not a validation error:
+its routes are kept, and requests for them fail with `ProviderNotConfigured`, so one provider
+missing its key does not stop the gateway serving the others.
 */
 pub fn build_model_routing_snapshot(
     raw: RawModelRoutingSnapshot,
-    configured: &HashSet<ProviderId>,
 ) -> Result<ModelRoutingSnapshot, ModelRoutingSnapshotError> {
     let mut aliases = HashSet::with_capacity(raw.routes.len());
     let mut routes = Vec::with_capacity(raw.routes.len());
@@ -102,9 +101,6 @@ pub fn build_model_routing_snapshot(
                 provider: record.provider,
             });
         };
-        if !configured.contains(&provider) {
-            return Err(ModelRoutingSnapshotError::UnconfiguredProvider { alias, provider });
-        }
 
         routes.push((
             alias,

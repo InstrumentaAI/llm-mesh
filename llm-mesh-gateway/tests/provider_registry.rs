@@ -1,13 +1,12 @@
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     providers::{Provider, ProviderError, ProviderId, ProviderRegistry, UnknownProvider},
     services::{
-        ModelCatalogSnapshotError, ModelRoutingSnapshotError, RawModelCatalogRecord,
-        RawModelCatalogSnapshot, RawModelRoutingRecord, RawModelRoutingSnapshot,
-        build_model_catalog_snapshot, build_model_routing_snapshot,
+        ModelRoutingSnapshotError, RawModelRoutingRecord, RawModelRoutingSnapshot,
+        build_model_routing_snapshot,
     },
 };
 
@@ -57,76 +56,22 @@ fn registry_resolves_only_configured_providers() {
         ProviderRegistry::new([Arc::new(TestProvider(ProviderId::OpenAi)) as Arc<dyn Provider>]);
 
     assert!(registry.get(ProviderId::OpenAi).is_some());
-    assert_eq!(registry.configured(), HashSet::from([ProviderId::OpenAi]));
 
     let empty = ProviderRegistry::default();
     assert!(empty.get(ProviderId::OpenAi).is_none());
     assert!(empty.is_empty());
 }
 
-/// Verifies that routing rejects an alias whose provider has no adapter in this deployment.
+/// Verifies that routing rejects a provider the gateway has no code for.
 #[test]
-fn routing_builder_rejects_a_provider_without_an_adapter() {
-    let error = build_model_routing_snapshot(
-        RawModelRoutingSnapshot {
-            routes: vec![RawModelRoutingRecord {
-                alias: "small".to_owned(),
-                provider: "openai".to_owned(),
-                provider_model: "gpt-4o-mini".to_owned(),
-            }],
-        },
-        &HashSet::new(),
-    )
-    .err()
-    .unwrap();
-
-    assert_eq!(
-        error,
-        ModelRoutingSnapshotError::UnconfiguredProvider {
+fn routing_builder_rejects_an_unknown_provider() {
+    let error = build_model_routing_snapshot(RawModelRoutingSnapshot {
+        routes: vec![RawModelRoutingRecord {
             alias: "small".to_owned(),
-            provider: ProviderId::OpenAi,
-        }
-    );
-}
-
-/// Verifies that the catalog rejects a model whose provider has no adapter in this deployment.
-#[test]
-fn model_catalog_builder_rejects_a_provider_without_an_adapter() {
-    let error = build_model_catalog_snapshot(
-        RawModelCatalogSnapshot {
-            models: vec![RawModelCatalogRecord {
-                model: "gpt-4o".to_owned(),
-                provider: "openai".to_owned(),
-                provider_model: "gpt-4o".to_owned(),
-            }],
-        },
-        &HashSet::new(),
-    )
-    .err()
-    .unwrap();
-
-    assert_eq!(
-        error,
-        ModelCatalogSnapshotError::UnconfiguredProvider {
-            model: "gpt-4o".to_owned(),
-            provider: ProviderId::OpenAi,
-        }
-    );
-}
-
-/// Verifies that an unknown provider is still reported separately from an unconfigured one.
-#[test]
-fn routing_builder_separates_unknown_from_unconfigured() {
-    let error = build_model_routing_snapshot(
-        RawModelRoutingSnapshot {
-            routes: vec![RawModelRoutingRecord {
-                alias: "small".to_owned(),
-                provider: "mystery".to_owned(),
-                provider_model: "m".to_owned(),
-            }],
-        },
-        &HashSet::from([ProviderId::OpenAi]),
-    )
+            provider: "mystery".to_owned(),
+            provider_model: "m".to_owned(),
+        }],
+    })
     .err()
     .unwrap();
 
