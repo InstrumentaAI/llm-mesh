@@ -28,10 +28,14 @@ Set the connection URL and apply all pending migrations:
 
 ```sh
 export DATABASE_URL='postgres://llm_mesh:llm_mesh_local@localhost:5432/llm_mesh'
-./scripts/postgres/migrate.sh
+./deployment/local/postgres/migrate.sh
 ```
 
 Run the same command again to confirm there are no pending migrations.
+
+The repository's `./gateway-up` helper runs this migration step automatically
+using the local Compose PostgreSQL settings. Set `DATABASE_URL` to override its
+generated local connection URL.
 
 ## Add a migration
 

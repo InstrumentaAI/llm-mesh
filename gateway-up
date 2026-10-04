@@ -5,6 +5,7 @@ repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 compose_file="${repository_root}/compose.yaml"
 chart_directory="${repository_root}/charts/llm-mesh-gateway"
 local_values="${chart_directory}/values-local.yaml"
+postgres_migration_script="${repository_root}/deployment/local/postgres/migrate.sh"
 
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
@@ -12,6 +13,11 @@ helm_release="${HELM_RELEASE:-llm-mesh-gateway}"
 gateway_image_repository="${GATEWAY_IMAGE_REPOSITORY:-llm-mesh-gateway}"
 gateway_image_tag="${GATEWAY_IMAGE_TAG:-dev}"
 gateway_image="${gateway_image_repository}:${gateway_image_tag}"
+postgres_database="${POSTGRES_DB:-llm_mesh}"
+postgres_user="${POSTGRES_USER:-llm_mesh}"
+postgres_password="${POSTGRES_PASSWORD:-llm_mesh_local}"
+postgres_port="${POSTGRES_PORT:-5432}"
+database_url="${DATABASE_URL:-postgres://${postgres_user}:${postgres_password}@localhost:${postgres_port}/${postgres_database}}"
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -23,6 +29,7 @@ require_command() {
 require_command docker
 require_command minikube
 require_command helm
+require_command sqlx
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is not running" >&2
@@ -34,6 +41,9 @@ docker compose --file "$compose_file" up \
   --detach \
   --wait \
   postgres redis-primary redis-replica
+
+echo "Applying PostgreSQL migrations"
+DATABASE_URL="$database_url" "$postgres_migration_script"
 
 echo "Initializing Redis Cluster"
 docker compose --file "$compose_file" run --rm redis-cluster-init
