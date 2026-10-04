@@ -43,6 +43,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "llm-mesh-gateway.fullname" . }}
+            {{- with .Values.runtimeSecret.name }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
           env:
             - name: REDIS_CLUSTER_NODES
               {{- if .Values.redis.existingSecret.name }}

@@ -37,6 +37,23 @@ The repository's `./gateway-up` helper runs this migration step automatically
 using the local Compose PostgreSQL settings. Set `DATABASE_URL` to override its
 generated local connection URL.
 
+For local testing, `./gateway-up` also configures one client, one OpenAI
+provider, and the model named by `OPENAI_MODEL`. Supply the caller credential in
+`LLM_MESH_CLIENT_API_KEY`; only its SHA-256 hash is stored in PostgreSQL. The
+provider credential is supplied separately through `OPENAI_API_KEY` and is not
+stored in PostgreSQL.
+
+After startup, make one real provider request with:
+
+```bash
+OPENAI_MODEL='<model-name>' \
+LLM_MESH_CLIENT_API_KEY='<local-client-key>' \
+./deployment/local/smoke-test.sh
+```
+
+Set `GATEWAY_URL` if the Minikube node IP is not directly reachable from the
+host.
+
 ## Add a migration
 
 Create migrations from the repository root, using a timestamped version and a

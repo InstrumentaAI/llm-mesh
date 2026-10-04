@@ -39,6 +39,9 @@ config:
   rustLog: info
   usageStoreType: redis
 
+runtimeSecret:
+  name: ""
+
 redis:
   clusterNodes: redis://redis-cluster:6379
   retries: 5
