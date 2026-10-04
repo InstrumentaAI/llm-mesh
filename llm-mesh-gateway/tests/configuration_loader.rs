@@ -21,6 +21,7 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, AuthenticationService, InMemoryClientIdentityProvider,
         RawClientAuthenticationRecord, RawClientAuthenticationSnapshot,
     },
+    stores::{ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord},
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::{Barrier, watch};
@@ -42,6 +43,37 @@ struct FakeConfigurationLoader {
 struct BarrierConfigurationLoader {
     name: &'static str,
     barrier: Arc<Barrier>,
+}
+
+struct FakeConfigurationStore {
+    clients: Mutex<Option<Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError>>>,
+}
+
+impl FakeConfigurationStore {
+    fn new(
+        clients: Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError>,
+    ) -> Self {
+        Self {
+            clients: Mutex::new(Some(clients)),
+        }
+    }
+}
+
+#[async_trait]
+impl ConfigurationStore for FakeConfigurationStore {
+    async fn list_clients(
+        &self,
+    ) -> Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError> {
+        self.clients
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .unwrap_or_else(|| {
+                Err(ConfigurationStoreError::unavailable(io::Error::other(
+                    "fake store has no queued result",
+                )))
+            })
+    }
 }
 
 impl FakeConfigurationLoader {
@@ -143,6 +175,18 @@ fn bearer_headers(api_key: &str) -> HeaderMap {
     headers
 }
 
+fn stored_client(api_key: &str, client_id: u128) -> StoredClientAuthenticationRecord {
+    StoredClientAuthenticationRecord {
+        id: Uuid::from_u128(client_id),
+        name: format!("client-{client_id}"),
+        client_type: "service".to_owned(),
+        status: "active".to_owned(),
+        client_api_key_hash: Sha256::digest(api_key.as_bytes()).to_vec(),
+        expires_at: None,
+        revoked_at: None,
+    }
+}
+
 fn loader(
     source: Arc<dyn ClientAuthenticationSource>,
     provider: Arc<InMemoryClientIdentityProvider>,
@@ -166,6 +210,55 @@ async fn initial_load_publishes_a_valid_snapshot() {
         .await
         .unwrap();
     assert_eq!(authenticated.id, Uuid::from_u128(1));
+}
+
+#[tokio::test]
+async fn store_backed_loader_publishes_a_valid_snapshot() {
+    let store = Arc::new(FakeConfigurationStore::new(Ok(vec![stored_client(
+        FIRST_KEY, 1,
+    )])));
+    let provider = Arc::new(InMemoryClientIdentityProvider::new(Default::default()));
+    let service = ApiKeyAuthenticationService::new(provider.clone());
+    let loader = AuthenticationConfigurationLoader::from_store(store, provider);
+
+    loader.load().await.unwrap();
+
+    let authenticated = service
+        .authenticate(&bearer_headers(FIRST_KEY))
+        .await
+        .unwrap();
+    assert_eq!(authenticated.id, Uuid::from_u128(1));
+}
+
+#[tokio::test]
+async fn store_backed_loader_preserves_store_error_category_and_cause() {
+    let store = Arc::new(FakeConfigurationStore::new(Err(
+        ConfigurationStoreError::timeout(
+            "list_clients",
+            io::Error::new(io::ErrorKind::TimedOut, "database timeout"),
+        ),
+    )));
+    let provider = Arc::new(InMemoryClientIdentityProvider::new(Default::default()));
+    let loader = AuthenticationConfigurationLoader::from_store(store, provider);
+
+    let error = loader.load().await.unwrap_err();
+
+    match error {
+        ConfigurationLoaderError::Source(ConfigurationSourceError::Timeout { source }) => {
+            let store_error = source
+                .downcast_ref::<ConfigurationStoreError>()
+                .expect("source error should retain the store failure");
+            assert!(matches!(
+                store_error,
+                ConfigurationStoreError::Timeout {
+                    operation: "list_clients",
+                    ..
+                }
+            ));
+            assert!(store_error.source().is_some());
+        }
+        other => panic!("expected timeout source error, received {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -264,9 +357,13 @@ fn rejects_a_zero_reload_interval() {
 
 #[test]
 fn source_errors_preserve_their_category_and_original_cause() {
-    let error = ConfigurationSourceError::query(io::Error::other("relation clients is missing"));
+    let error =
+        ConfigurationSourceError::query_failed(io::Error::other("relation clients is missing"));
 
-    assert!(matches!(&error, ConfigurationSourceError::Query { .. }));
+    assert!(matches!(
+        &error,
+        ConfigurationSourceError::QueryFailed { .. }
+    ));
     assert_eq!(error.to_string(), "configuration source query failed");
     assert_eq!(
         error.source().map(ToString::to_string),

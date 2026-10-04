@@ -5,6 +5,7 @@ use thiserror::Error;
 use crate::services::{
     ClientIdentitySnapshotError, ModelCatalogSnapshotError, ModelRoutingSnapshotError,
 };
+use crate::stores::ConfigurationStoreError;
 
 /**
 Failure returned by any external configuration source.
@@ -26,12 +27,12 @@ pub enum ConfigurationSourceError {
         source: Box<dyn StdError + Send + Sync>,
     },
     #[error("configuration source query failed")]
-    Query {
+    QueryFailed {
         #[source]
         source: Box<dyn StdError + Send + Sync>,
     },
-    #[error("configuration source data could not be decoded")]
-    Decode {
+    #[error("configuration source returned invalid data")]
+    InvalidData {
         #[source]
         source: Box<dyn StdError + Send + Sync>,
     },
@@ -53,16 +54,27 @@ impl ConfigurationSourceError {
     }
 
     /// Classifies a failure while querying an available configuration source.
-    pub fn query(source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::Query {
+    pub fn query_failed(source: impl StdError + Send + Sync + 'static) -> Self {
+        Self::QueryFailed {
             source: Box::new(source),
         }
     }
 
-    /// Classifies a failure to decode source data into the raw configuration model.
-    pub fn decode(source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::Decode {
+    /// Classifies source data that cannot be represented by the raw configuration model.
+    pub fn invalid_data(source: impl StdError + Send + Sync + 'static) -> Self {
+        Self::InvalidData {
             source: Box::new(source),
+        }
+    }
+}
+
+impl From<ConfigurationStoreError> for ConfigurationSourceError {
+    fn from(error: ConfigurationStoreError) -> Self {
+        match error {
+            error @ ConfigurationStoreError::Unavailable { .. } => Self::unavailable(error),
+            error @ ConfigurationStoreError::Timeout { .. } => Self::timeout(error),
+            error @ ConfigurationStoreError::QueryFailed { .. } => Self::query_failed(error),
+            error @ ConfigurationStoreError::InvalidData { .. } => Self::invalid_data(error),
         }
     }
 }
