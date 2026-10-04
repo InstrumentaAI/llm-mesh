@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -7,6 +7,8 @@ use uuid::Uuid;
 
 use super::{ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord};
 
+const POSTGRES_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_OPERATION: &str = "connect";
 const LIST_CLIENTS_OPERATION: &str = "list_clients";
 
 const LIST_CLIENTS_QUERY: &str = r#"
@@ -46,6 +48,7 @@ impl PostgresConfigurationStore {
     /// Connects a new PostgreSQL pool and creates a configuration store over it.
     pub async fn connect(database_url: &str) -> Result<Self, ConfigurationStoreError> {
         let pool = PgPoolOptions::new()
+            .acquire_timeout(POSTGRES_CONNECT_TIMEOUT)
             .connect(database_url)
             .await
             .map_err(Self::map_connection_error)?;
@@ -54,7 +57,9 @@ impl PostgresConfigurationStore {
 
     fn map_connection_error(error: sqlx::Error) -> ConfigurationStoreError {
         match error {
-            error @ sqlx::Error::PoolTimedOut => ConfigurationStoreError::timeout("connect", error),
+            error @ sqlx::Error::PoolTimedOut => {
+                ConfigurationStoreError::timeout(CONNECT_OPERATION, error)
+            }
             error => ConfigurationStoreError::unavailable(error),
         }
     }
