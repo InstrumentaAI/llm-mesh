@@ -1,5 +1,7 @@
-use std::{env, time::SystemTime};
-use std::time::{Duration, SystemTime};
+use std::{
+    env,
+    time::{Duration, SystemTime},
+};
 
 use async_trait::async_trait;
 use sqlx::{PgPool, postgres::PgPoolOptions};
