@@ -1,6 +1,8 @@
 use std::{error::Error as StdError, time::SystemTime};
 
 use async_trait::async_trait;
+use bigdecimal::BigDecimal;
+use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -14,6 +16,55 @@ pub struct StoredClientAuthenticationRecord {
     pub client_api_key_hash: Vec<u8>,
     pub expires_at: Option<SystemTime>,
     pub revoked_at: Option<SystemTime>,
+}
+
+/// Complete provider configuration retrieved from durable storage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredProviderRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub provider_type: String,
+    pub base_url: Option<String>,
+    pub credential_reference: String,
+    pub region: Option<String>,
+    pub enabled: bool,
+    pub timeout_ms: Option<i32>,
+    pub max_retries: i32,
+    pub settings: Value,
+    pub created_at: SystemTime,
+    pub updated_at: SystemTime,
+}
+
+/// Complete model configuration retrieved from durable storage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredModelRecord {
+    pub id: Uuid,
+    pub provider_id: Uuid,
+    pub name: String,
+    pub display_name: Option<String>,
+    pub model_type: String,
+    pub enabled: bool,
+    pub supports_streaming: bool,
+    pub supports_tools: bool,
+    pub supports_vision: bool,
+    pub context_window_tokens: Option<i32>,
+    pub max_output_tokens: Option<i32>,
+    pub input_token_price: Option<BigDecimal>,
+    pub cache_read_input_token_price: Option<BigDecimal>,
+    pub cache_write_input_token_price: Option<BigDecimal>,
+    pub output_token_price: Option<BigDecimal>,
+    pub price_per_tokens: i32,
+    pub currency: String,
+    pub settings: Value,
+    pub created_at: SystemTime,
+    pub updated_at: SystemTime,
+}
+
+/// Complete provider and model configuration loaded in one worker cycle.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StoredModelConfiguration {
+    pub providers: Vec<StoredProviderRecord>,
+    pub models: Vec<StoredModelRecord>,
 }
 
 /// Backend-independent failures returned by durable configuration storage.
@@ -93,4 +144,8 @@ pub trait ConfigurationStore: Send + Sync {
     async fn list_clients(
         &self,
     ) -> Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError>;
+
+    async fn load_model_configuration(
+        &self,
+    ) -> Result<StoredModelConfiguration, ConfigurationStoreError>;
 }

@@ -8,7 +8,7 @@ use crate::{
     app_state::{AppState, ConfigurationSnapshotProviders},
     configuration::{
         AuthenticationConfigurationLoader, ConfigurationLoader, ConfigurationManager,
-        ConfigurationManagerError,
+        ConfigurationManagerError, ModelCatalogConfigurationLoader,
     },
     routes::router,
     stores::{
@@ -55,11 +55,23 @@ impl GatewayApplication {
     pub async fn from_defaults(address: SocketAddr) -> Result<Self, GatewayApplicationError> {
         let store: Arc<dyn ConfigurationStore> = Arc::new(PostgresConfigurationStore::from_env()?);
         let snapshots = ConfigurationSnapshotProviders::default();
-        let authentication_loader: Arc<dyn ConfigurationLoader> = Arc::new(
-            AuthenticationConfigurationLoader::from_store(store, snapshots.client_identities()),
+
+        // Routing currently contains aliases only. Until aliases have durable storage, an empty
+        // snapshot is the complete valid routing configuration.
+        snapshots.model_routing().replace(Default::default());
+
+        let authentication_loader: Arc<dyn ConfigurationLoader> =
+            Arc::new(AuthenticationConfigurationLoader::from_store(
+                Arc::clone(&store),
+                snapshots.client_identities(),
+            ));
+        let model_catalog_loader: Arc<dyn ConfigurationLoader> = Arc::new(
+            ModelCatalogConfigurationLoader::from_store(store, snapshots.model_catalog()),
         );
-        let configuration =
-            ConfigurationManager::new(vec![authentication_loader], CONFIGURATION_RELOAD_INTERVAL)?;
+        let configuration = ConfigurationManager::new(
+            vec![authentication_loader, model_catalog_loader],
+            CONFIGURATION_RELOAD_INTERVAL,
+        )?;
         let state = AppState::from_defaults_with_configuration(snapshots).await?;
         Ok(Self::new(state, configuration, address))
     }

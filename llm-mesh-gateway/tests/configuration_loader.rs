@@ -21,7 +21,10 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, AuthenticationService, InMemoryClientIdentityProvider,
         RawClientAuthenticationRecord, RawClientAuthenticationSnapshot,
     },
-    stores::{ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord},
+    stores::{
+        ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
+        StoredModelConfiguration,
+    },
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::{Barrier, watch};
@@ -73,6 +76,12 @@ impl ConfigurationStore for FakeConfigurationStore {
                     "fake store has no queued result",
                 )))
             })
+    }
+
+    async fn load_model_configuration(
+        &self,
+    ) -> Result<StoredModelConfiguration, ConfigurationStoreError> {
+        Ok(StoredModelConfiguration::default())
     }
 }
 
