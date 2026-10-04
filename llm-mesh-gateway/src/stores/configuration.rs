@@ -31,13 +31,13 @@ pub enum ConfigurationStoreError {
         source: Box<dyn StdError + Send + Sync>,
     },
     #[error("configuration store query '{operation}' failed")]
-    Query {
+    QueryFailed {
         operation: &'static str,
         #[source]
         source: Box<dyn StdError + Send + Sync>,
     },
-    #[error("configuration store result for '{operation}' could not be decoded")]
-    Decode {
+    #[error("configuration store returned invalid data for '{operation}'")]
+    InvalidData {
         operation: &'static str,
         #[source]
         source: Box<dyn StdError + Send + Sync>,
@@ -61,16 +61,22 @@ impl ConfigurationStoreError {
     }
 
     /// Classifies a query failure against an available store.
-    pub fn query(operation: &'static str, source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::Query {
+    pub fn query_failed(
+        operation: &'static str,
+        source: impl StdError + Send + Sync + 'static,
+    ) -> Self {
+        Self::QueryFailed {
             operation,
             source: Box::new(source),
         }
     }
 
-    /// Classifies a failure to decode stored data into store-owned records.
-    pub fn decode(operation: &'static str, source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::Decode {
+    /// Classifies stored data that cannot be represented by store-owned records.
+    pub fn invalid_data(
+        operation: &'static str,
+        source: impl StdError + Send + Sync + 'static,
+    ) -> Self {
+        Self::InvalidData {
             operation,
             source: Box::new(source),
         }
