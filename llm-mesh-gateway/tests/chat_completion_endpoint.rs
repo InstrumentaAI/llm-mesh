@@ -6,7 +6,7 @@ use axum::{
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
-    providers::{Provider, ProviderError, ProviderName},
+    providers::{Provider, ProviderError, ProviderId, ProviderRegistry},
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
@@ -49,8 +49,8 @@ struct TestProvider;
 
 #[async_trait]
 impl Provider for TestProvider {
-    fn name(&self) -> ProviderName {
-        ProviderName::OpenAi
+    fn id(&self) -> ProviderId {
+        ProviderId::OpenAi
     }
 
     async fn chat_completion(
@@ -80,6 +80,13 @@ impl Provider for TestProvider {
 }
 
 fn test_app_state() -> (AppState, Arc<AtomicBool>) {
+    app_state_with(Arc::new(ProviderRegistry::new([
+        Arc::new(TestProvider) as Arc<dyn Provider>
+    ])))
+}
+
+/// Builds the chat fixture over a caller-supplied registry.
+fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicBool>) {
     let tracked = Arc::new(AtomicBool::new(false));
     let identities = ClientIdentitySnapshot::new([(
         ClientApiKeyHash::from_api_key(TEST_API_KEY),
@@ -96,7 +103,7 @@ fn test_app_state() -> (AppState, Arc<AtomicBool>) {
     let known_models = ModelCatalogSnapshot::new([(
         "gpt-4o-mini".to_owned(),
         RouteTarget {
-            provider: ProviderName::OpenAi,
+            provider: ProviderId::OpenAi,
             provider_model: "gpt-4o-mini".to_owned(),
         },
     )]);
@@ -112,7 +119,7 @@ fn test_app_state() -> (AppState, Arc<AtomicBool>) {
         Arc::new(TestUsageService {
             tracked: Arc::clone(&tracked),
         }),
-        Arc::new(TestProvider),
+        providers,
     );
 
     (state, tracked)
@@ -141,4 +148,27 @@ async fn returns_provider_response() {
     assert_eq!(body["object"], "chat.completion");
     assert_eq!(body["model"], "gpt-4o-mini");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
+}
+
+/// Verifies that routing to a provider with no adapter reports a gateway failure, not a
+/// client error. The catalog is built directly here so the snapshot can name a provider the
+/// registry does not hold.
+#[tokio::test]
+async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
+    let (state, _tracked) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "gpt-4o-mini",
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

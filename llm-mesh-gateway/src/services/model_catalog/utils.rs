@@ -9,7 +9,7 @@ use super::ds::{
     InMemoryModelCatalogProvider, ModelCatalogSnapshot, ModelCatalogSnapshotError,
     RawModelCatalogSnapshot,
 };
-use crate::{providers::ProviderName, services::routing::RouteTarget};
+use crate::{providers::ProviderId, services::routing::RouteTarget};
 
 /// Supplies the current immutable model catalog to policy evaluation.
 pub trait ModelCatalogProvider: Send + Sync {
@@ -88,14 +88,11 @@ pub fn build_model_catalog_snapshot(
             return Err(ModelCatalogSnapshotError::EmptyProviderModel { model });
         }
 
-        let provider = match record.provider.trim().to_ascii_lowercase().as_str() {
-            "openai" => ProviderName::OpenAi,
-            _ => {
-                return Err(ModelCatalogSnapshotError::UnsupportedProvider {
-                    model,
-                    provider: record.provider,
-                });
-            }
+        let Ok(provider) = ProviderId::try_from(record.provider.as_str()) else {
+            return Err(ModelCatalogSnapshotError::UnsupportedProvider {
+                model,
+                provider: record.provider,
+            });
         };
 
         models.push((

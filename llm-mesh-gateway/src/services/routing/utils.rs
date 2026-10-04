@@ -9,7 +9,7 @@ use super::ds::{
     InMemoryModelRoutingProvider, ModelRoutingSnapshot, ModelRoutingSnapshotError,
     RawModelRoutingSnapshot, RouteTarget,
 };
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 /// Supplies the current immutable model-routing snapshot to policy evaluation.
 pub trait ModelRoutingProvider: Send + Sync {
@@ -67,7 +67,14 @@ impl ModelRoutingSnapshotPublisher for InMemoryModelRoutingProvider {
     }
 }
 
-/// Validates raw routing configuration and builds one immutable snapshot.
+/**
+Validates raw routing configuration and builds one immutable snapshot.
+
+The complete candidate is rejected when any record is invalid, leaving the last-known-good
+snapshot active. A provider without credentials in this deployment is not a validation error:
+its routes are kept, and requests for them fail with `ProviderNotConfigured`, so one provider
+missing its key does not stop the gateway serving the others.
+*/
 pub fn build_model_routing_snapshot(
     raw: RawModelRoutingSnapshot,
 ) -> Result<ModelRoutingSnapshot, ModelRoutingSnapshotError> {
@@ -88,14 +95,11 @@ pub fn build_model_routing_snapshot(
             return Err(ModelRoutingSnapshotError::EmptyProviderModel { alias });
         }
 
-        let provider = match record.provider.trim().to_ascii_lowercase().as_str() {
-            "openai" => ProviderName::OpenAi,
-            _ => {
-                return Err(ModelRoutingSnapshotError::UnsupportedProvider {
-                    alias,
-                    provider: record.provider,
-                });
-            }
+        let Ok(provider) = ProviderId::try_from(record.provider.as_str()) else {
+            return Err(ModelRoutingSnapshotError::UnsupportedProvider {
+                alias,
+                provider: record.provider,
+            });
         };
 
         routes.push((

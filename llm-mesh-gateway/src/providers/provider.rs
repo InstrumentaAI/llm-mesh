@@ -1,26 +1,89 @@
+use std::fmt;
+
 use async_trait::async_trait;
+use thiserror::Error;
 
 use super::ProviderError;
 use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 
-/// Providers known by the initial gateway implementation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProviderName {
+/// Identifies a provider the gateway can route to.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ProviderId {
     OpenAi,
+    // Anthropic,
+    // Groq,
+    //
+    // A provider is whoever serves the request, not whoever made the model. An
+    // open-weights model such as "meta-llama/Llama-3.3-70B-Instruct" can be hosted by any
+    // number of providers -- Together, Fireworks, Groq, DeepInfra, Bedrock -- so the model
+    // name on its own does not identify one.
 }
 
-impl ProviderName {
+/**
+The providers the gateway knows, and how each one converts to and from the text kept in
+configuration rows.
+
+Each provider's text is written once, in `as_str`. Parsing searches [`ProviderId::ALL`] for the
+provider whose `as_str` matches, so there is no second copy of the text that could fall out of
+step with the first.
+
+`ALL` and `as_str` are two separate lists of the same variants, so in principle they could
+disagree. They cannot in practice, because adding a variant breaks both: `as_str` because
+matching an enum must cover every variant, and `ALL` because its length is part of its type.
+The commented-out lines below mark the three places a new provider is added.
+
+Note that `[Self; N]` is doing real work. Relaxing it to `&'static [Self]` would compile and
+silently drop the second check, leaving a forgotten variant unparseable at runtime.
+*/
+impl ProviderId {
+    /// Every provider the gateway knows, used to parse and to enumerate configuration.
+    pub const ALL: [Self; 1] = [
+        Self::OpenAi,
+        // Self::Groq,  (and the length above becomes 2)
+    ];
+
+    /// Returns how this provider is written in configuration rows and log lines.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OpenAi => "openai",
+            // Self::Groq => "groq",
         }
+    }
+}
+
+impl fmt::Display for ProviderId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// Failure returned when configuration names a provider the gateway does not know.
+#[derive(Debug, Error, Eq, PartialEq)]
+#[error("unknown provider '{0}'")]
+pub struct UnknownProvider(pub String);
+
+/**
+Parses a provider name from configuration text.
+
+Surrounding whitespace and letter case are normalised here so every caller reading a provider
+from storage applies the same rules.
+*/
+impl TryFrom<&str> for ProviderId {
+    type Error = UnknownProvider;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let normalized = value.trim().to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.as_str() == normalized)
+            .ok_or_else(|| UnknownProvider(value.to_owned()))
     }
 }
 
 /// Common interface implemented by every LLM provider.
 #[async_trait]
 pub trait Provider: Send + Sync {
-    fn name(&self) -> ProviderName;
+    fn id(&self) -> ProviderId;
 
     async fn chat_completion(
         &self,

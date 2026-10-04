@@ -3,12 +3,12 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 use arc_swap::ArcSwap;
 use thiserror::Error;
 
-use crate::providers::ProviderName;
+use crate::providers::ProviderId;
 
 /// A concrete provider and model an alias or raw name resolves to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteTarget {
-    pub provider: ProviderName,
+    pub provider: ProviderId,
     pub provider_model: String,
 }
 
