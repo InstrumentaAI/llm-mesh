@@ -76,9 +76,9 @@ impl PostgresConfigurationStore {
             | sqlx::Error::ColumnDecode { .. }
             | sqlx::Error::Decode(_)
             | sqlx::Error::TypeNotFound { .. }) => {
-                ConfigurationStoreError::decode(operation, error)
+                ConfigurationStoreError::invalid_data(operation, error)
             }
-            error => ConfigurationStoreError::query(operation, error),
+            error => ConfigurationStoreError::query_failed(operation, error),
         }
     }
 }

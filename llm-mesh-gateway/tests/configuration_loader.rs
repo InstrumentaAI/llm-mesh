@@ -357,9 +357,13 @@ fn rejects_a_zero_reload_interval() {
 
 #[test]
 fn source_errors_preserve_their_category_and_original_cause() {
-    let error = ConfigurationSourceError::query(io::Error::other("relation clients is missing"));
+    let error =
+        ConfigurationSourceError::query_failed(io::Error::other("relation clients is missing"));
 
-    assert!(matches!(&error, ConfigurationSourceError::Query { .. }));
+    assert!(matches!(
+        &error,
+        ConfigurationSourceError::QueryFailed { .. }
+    ));
     assert_eq!(error.to_string(), "configuration source query failed");
     assert_eq!(
         error.source().map(ToString::to_string),
