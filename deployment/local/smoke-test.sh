@@ -32,6 +32,6 @@ echo "Sending one chat completion request to ${gateway_url}"
 curl --fail-with-body \
   --header "Authorization: Bearer ${LLM_MESH_CLIENT_API_KEY}" \
   --header 'Content-Type: application/json' \
-  --data "{\"model\":\"${OPENAI_MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: pong\"}]}" \
+  --data "{\"model\":\"${OPENAI_MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly one word: how are you ?\"}]}" \
   "${gateway_url}/v1/chat/completions"
 printf '\n'
