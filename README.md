@@ -58,9 +58,74 @@ llm-mesh/
 └── docker-compose.yml      # Local development stack
 ```
 
-## Quick Start
+## Local testing
 
-(Coming soon)
+### Prerequisites
+
+Install Docker, Minikube, Helm, `kubectl`, the SQLx CLI, OpenSSL, and `curl`.
+Docker must be running before starting the gateway.
+
+Install the SQLx CLI with the version used by the gateway:
+
+```sh
+cargo install sqlx-cli \
+  --version 0.8.6 \
+  --no-default-features \
+  --features rustls,postgres \
+  --locked
+```
+
+### Start the gateway
+
+Set the provider credential, the OpenAI chat-completions model to test, and a
+local caller credential:
+
+```sh
+export OPENAI_API_KEY='<provider-api-key>'
+export OPENAI_MODEL='<chat-completions-compatible-model>'
+export LLM_MESH_CLIENT_API_KEY="$(openssl rand -hex 32)"
+```
+
+Keep the same terminal open so the generated client credential remains in the
+environment. Start the complete local environment:
+
+```sh
+./gateway-up
+```
+
+This starts PostgreSQL and Redis, applies migrations, configures the local test
+client and model, creates the Kubernetes runtime Secret, and deploys the
+gateway to Minikube. Only the SHA-256 hash of `LLM_MESH_CLIENT_API_KEY` is stored
+in PostgreSQL.
+
+### Send one real request
+
+Run the manual smoke test:
+
+```sh
+./deployment/local/smoke-test.sh
+```
+
+The smoke test sends one request to the configured provider and may incur cost.
+
+If the Minikube node IP is not reachable from the host, expose the service in a
+separate terminal:
+
+```sh
+minikube service llm-mesh-gateway \
+  --profile llm-mesh \
+  --namespace llm-mesh \
+  --url
+```
+
+Keep that command running and pass its displayed URL to the smoke test:
+
+```sh
+GATEWAY_URL='<displayed-url>' ./deployment/local/smoke-test.sh
+```
+
+Set `OPENAI_BASE_URL` before running `./gateway-up` only when testing against a
+compatible custom endpoint.
 
 ## Development
 

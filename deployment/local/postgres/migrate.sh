@@ -13,7 +13,7 @@ if ! command -v sqlx >/dev/null 2>&1; then
 fi
 
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repository_root=$(CDPATH= cd -- "$script_directory/../.." && pwd)
+repository_root=$(CDPATH= cd -- "$script_directory/../../.." && pwd)
 migrations_directory="$repository_root/database/postgres/migrations"
 
 exec sqlx migrate run \
