@@ -45,7 +45,7 @@ CREATE TABLE models (
     cache_write_input_token_price NUMERIC,
     output_token_price NUMERIC,
     price_per_tokens INTEGER NOT NULL DEFAULT 1000000,
-    currency CHAR(3) NOT NULL,
+    currency TEXT NOT NULL,
     settings JSONB NOT NULL DEFAULT '{}'::JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -72,6 +72,9 @@ CREATE TABLE models (
         AND (output_token_price IS NULL OR output_token_price >= 0)
     ),
     CONSTRAINT models_price_per_tokens_positive CHECK (price_per_tokens > 0),
+    CONSTRAINT models_currency_iso_4217 CHECK (
+        currency ~ '^[A-Z]{3}$'
+    ),
     CONSTRAINT models_settings_is_object CHECK (
         JSONB_TYPEOF(settings) = 'object'
     )
