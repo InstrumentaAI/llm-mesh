@@ -1,5 +1,5 @@
 use llm_mesh_gateway::api::v1::models::ChatCompletionRequest;
-use llm_mesh_gateway::providers::ProviderName;
+use llm_mesh_gateway::providers::ProviderId;
 use llm_mesh_gateway::services::{
     InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
     ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
@@ -18,7 +18,7 @@ fn request(model: &str, model_fallbacks: Vec<&str>) -> ChatCompletionRequest {
 
 fn target(provider_model: &str) -> RouteTarget {
     RouteTarget {
-        provider: ProviderName::OpenAi,
+        provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }
 }
@@ -43,7 +43,7 @@ async fn resolves_a_configured_alias_to_its_target() {
 
     let routed = policy.route(request("openai-small", vec![])).await.unwrap();
 
-    assert_eq!(routed.provider, ProviderName::OpenAi);
+    assert_eq!(routed.provider, ProviderId::OpenAi);
     assert_eq!(routed.request.model, "gpt-4o-mini");
 }
 
@@ -53,7 +53,7 @@ async fn resolves_a_known_raw_model_from_the_catalog() {
 
     let routed = policy.route(request("gpt-4o", vec![])).await.unwrap();
 
-    assert_eq!(routed.provider, ProviderName::OpenAi);
+    assert_eq!(routed.provider, ProviderId::OpenAi);
     assert_eq!(routed.request.model, "gpt-4o");
 }
 

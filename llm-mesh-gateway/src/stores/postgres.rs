@@ -1,0 +1,141 @@
+use std::{
+    env,
+    time::{Duration, SystemTime},
+};
+
+use async_trait::async_trait;
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use thiserror::Error;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord};
+
+const DATABASE_URL_ENV: &str = "DATABASE_URL";
+const POSTGRES_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_OPERATION: &str = "connect";
+const LIST_CLIENTS_OPERATION: &str = "list_clients";
+
+const LIST_CLIENTS_QUERY: &str = r#"
+    SELECT
+        id,
+        name,
+        client_type,
+        status,
+        client_api_key_hash,
+        expires_at,
+        revoked_at
+    FROM clients
+    ORDER BY id
+"#;
+
+type ClientRow = (
+    Uuid,
+    String,
+    String,
+    String,
+    Vec<u8>,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+);
+
+/// PostgreSQL implementation of the durable configuration-store boundary.
+pub struct PostgresConfigurationStore {
+    pool: PgPool,
+}
+
+/// Failures encountered while constructing a PostgreSQL configuration store.
+#[derive(Debug, Error)]
+pub enum PostgresConfigurationStoreBuildError {
+    #[error("failed to load PostgreSQL database URL: {0}")]
+    DatabaseUrl(#[from] env::VarError),
+    #[error("failed to initialize PostgreSQL configuration store: {0}")]
+    Store(#[from] ConfigurationStoreError),
+}
+
+impl PostgresConfigurationStore {
+    /// Creates a store over an existing PostgreSQL pool.
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Connects a new PostgreSQL pool and creates a configuration store over it.
+    pub async fn connect(database_url: &str) -> Result<Self, ConfigurationStoreError> {
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(POSTGRES_CONNECT_TIMEOUT)
+            .connect(database_url)
+            .await
+            .map_err(Self::map_connection_error)?;
+        Ok(Self::new(pool))
+    }
+
+    /// Creates a store without connecting until its first query.
+    pub fn connect_lazy(database_url: &str) -> Result<Self, ConfigurationStoreError> {
+        let pool = PgPoolOptions::new()
+            .connect_lazy(database_url)
+            .map_err(Self::map_connection_error)?;
+        Ok(Self::new(pool))
+    }
+
+    /// Creates a lazy PostgreSQL store from this implementation's environment configuration.
+    pub fn from_env() -> Result<Self, PostgresConfigurationStoreBuildError> {
+        let database_url = env::var(DATABASE_URL_ENV)?;
+        Ok(Self::connect_lazy(&database_url)?)
+    }
+
+    fn map_connection_error(error: sqlx::Error) -> ConfigurationStoreError {
+        match error {
+            error @ sqlx::Error::PoolTimedOut => {
+                ConfigurationStoreError::timeout(CONNECT_OPERATION, error)
+            }
+            error => ConfigurationStoreError::unavailable(error),
+        }
+    }
+
+    fn map_query_error(operation: &'static str, error: sqlx::Error) -> ConfigurationStoreError {
+        match error {
+            error @ sqlx::Error::PoolTimedOut => ConfigurationStoreError::timeout(operation, error),
+            error @ (sqlx::Error::Io(_)
+            | sqlx::Error::Tls(_)
+            | sqlx::Error::PoolClosed
+            | sqlx::Error::WorkerCrashed) => ConfigurationStoreError::unavailable(error),
+            error @ (sqlx::Error::ColumnIndexOutOfBounds { .. }
+            | sqlx::Error::ColumnNotFound(_)
+            | sqlx::Error::ColumnDecode { .. }
+            | sqlx::Error::Decode(_)
+            | sqlx::Error::TypeNotFound { .. }) => {
+                ConfigurationStoreError::invalid_data(operation, error)
+            }
+            error => ConfigurationStoreError::query_failed(operation, error),
+        }
+    }
+}
+
+#[async_trait]
+impl ConfigurationStore for PostgresConfigurationStore {
+    async fn list_clients(
+        &self,
+    ) -> Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError> {
+        let rows = sqlx::query_as::<_, ClientRow>(LIST_CLIENTS_QUERY)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| Self::map_query_error(LIST_CLIENTS_OPERATION, error))?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, name, client_type, status, client_api_key_hash, expires_at, revoked_at)| {
+                    StoredClientAuthenticationRecord {
+                        id,
+                        name,
+                        client_type,
+                        status,
+                        client_api_key_hash,
+                        expires_at: expires_at.map(SystemTime::from),
+                        revoked_at: revoked_at.map(SystemTime::from),
+                    }
+                },
+            )
+            .collect())
+    }
+}

@@ -327,3 +327,6 @@ pub fn build_client_identity_snapshot(
 
     Ok(ClientIdentitySnapshot::new(clients))
 }
+
+#[cfg(test)]
+mod tests;

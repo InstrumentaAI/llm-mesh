@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use reqwest::{Client, StatusCode};
 use serde_json::Value;
 
-use super::{Provider, ProviderError, ProviderErrorKind, ProviderName};
+use super::{Provider, ProviderError, ProviderErrorKind, ProviderId, ProviderRegistry};
 use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -21,16 +21,26 @@ pub struct OpenAiProviderConfiguration {
 }
 
 impl OpenAiProviderConfiguration {
-    /// Loads the initial OpenAI configuration from the process environment.
-    pub fn from_env() -> Self {
-        Self {
+    /**
+    Loads the OpenAI configuration from the process environment.
+
+    Returns `None` when no API key is present, so the provider is left out of the registry
+    rather than registered in a state where every call would fail.
+    */
+    pub fn from_env() -> Option<Self> {
+        let api_key = env::var("OPENAI_API_KEY").ok()?;
+        if api_key.trim().is_empty() {
+            return None;
+        }
+
+        Some(Self {
             base_url: env::var("OPENAI_BASE_URL")
                 .unwrap_or_else(|_| DEFAULT_OPENAI_BASE_URL.to_owned()),
             api_version: env::var("OPENAI_API_VERSION").ok(),
-            api_key: env::var("OPENAI_API_KEY").unwrap_or_default(),
+            api_key,
             deployment_id: env::var("OPENAI_DEPLOYMENT_ID").ok(),
             timeout: Duration::from_secs(DEFAULT_OPENAI_TIMEOUT_SECONDS),
-        }
+        })
     }
 }
 
@@ -84,8 +94,8 @@ impl OpenAiProvider {
 
 #[async_trait]
 impl Provider for OpenAiProvider {
-    fn name(&self) -> ProviderName {
-        ProviderName::OpenAi
+    fn id(&self) -> ProviderId {
+        ProviderId::OpenAi
     }
 
     async fn chat_completion(
@@ -95,7 +105,7 @@ impl Provider for OpenAiProvider {
         if self.configuration.api_key.trim().is_empty() {
             return Err(ProviderError::new(
                 ProviderErrorKind::Authentication,
-                self.name().as_str(),
+                self.id(),
                 None,
                 "OpenAI API key is not configured",
             ));
@@ -119,7 +129,7 @@ impl Provider for OpenAiProvider {
             } else {
                 ProviderErrorKind::ProviderUnavailable
             };
-            ProviderError::new(kind, self.name().as_str(), None, error.to_string())
+            ProviderError::new(kind, self.id(), None, error.to_string())
         })?;
 
         let status = response.status();
@@ -127,7 +137,7 @@ impl Provider for OpenAiProvider {
             let body = response.json::<Value>().await.unwrap_or(Value::Null);
             return Err(ProviderError::new(
                 Self::error_kind(status),
-                self.name().as_str(),
+                self.id(),
                 Some(status.as_u16()),
                 Self::provider_message(&body),
             ));
@@ -136,7 +146,7 @@ impl Provider for OpenAiProvider {
         response.json().await.map_err(|error| {
             ProviderError::new(
                 ProviderErrorKind::Unknown,
-                self.name().as_str(),
+                self.id(),
                 Some(status.as_u16()),
                 format!("failed to decode OpenAI response: {error}"),
             )
@@ -144,7 +154,20 @@ impl Provider for OpenAiProvider {
     }
 }
 
-/// Creates the initially configured OpenAI provider.
-pub fn default_provider() -> Arc<dyn Provider> {
-    Arc::new(OpenAiProvider::new(OpenAiProviderConfiguration::from_env()))
+/**
+Builds the registry of providers this deployment can call.
+
+A provider whose credentials are absent is left out rather than registered in an unusable
+state, so an empty registry is the accurate report that nothing can be served yet.
+*/
+pub fn default_provider_registry() -> ProviderRegistry {
+    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+    if let Some(configuration) = OpenAiProviderConfiguration::from_env() {
+        providers.push(Arc::new(OpenAiProvider::new(configuration)));
+    }
+
+    ProviderRegistry::new(providers)
 }
+
+#[cfg(test)]
+mod tests;

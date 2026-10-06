@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use axum::{
     body::Body,
@@ -6,7 +8,7 @@ use axum::{
 use llm_mesh_gateway::{
     api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::{AppState, ConfigurationSnapshotProviders},
-    providers::default_provider,
+    providers::ProviderRegistry,
     routes::router,
     services::{UsageError, UsageService, default_authentication_service, default_policy_service},
 };
@@ -52,9 +54,20 @@ fn test_app_state() -> AppState {
     AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        std::sync::Arc::new(TestUsageService),
-        default_provider(),
+        Arc::new(TestUsageService),
+        Arc::new(ProviderRegistry::default()),
     )
+}
+
+/// Builds providers whose domains have each published once, so configuration reads as ready.
+fn loaded_configuration() -> ConfigurationSnapshotProviders {
+    let configuration = ConfigurationSnapshotProviders::default();
+    configuration
+        .client_identities()
+        .replace(Default::default());
+    configuration.model_routing().replace(Default::default());
+    configuration.model_catalog().replace(Default::default());
+    configuration
 }
 
 /// Verifies that a running gateway reports process liveness.
@@ -68,10 +81,12 @@ async fn health_returns_ok() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-/// Verifies that readiness reports OK when the usage store is reachable.
+/// Verifies that readiness reports OK once configuration loaded and the usage store answers.
 #[tokio::test]
 async fn readiness_returns_ok_when_usage_store_is_reachable() {
-    let response = router(test_app_state())
+    let state = test_app_state().with_configuration_snapshot_providers(loaded_configuration());
+
+    let response = router(state)
         .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -122,9 +137,10 @@ async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable()
     let state = AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        std::sync::Arc::new(UnavailableUsageService),
-        default_provider(),
-    );
+        Arc::new(UnavailableUsageService),
+        Arc::new(ProviderRegistry::default()),
+    )
+    .with_configuration_snapshot_providers(loaded_configuration());
 
     let response = router(state)
         .oneshot(Request::get("/ready").body(Body::empty()).unwrap())

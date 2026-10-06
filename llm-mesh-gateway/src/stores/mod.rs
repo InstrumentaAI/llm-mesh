@@ -1,9 +1,15 @@
-#![allow(dead_code)] // Store operations are introduced with usage tracking.
+#![allow(dead_code)] // Store implementations are introduced incrementally.
 
+mod configuration;
+mod postgres;
 mod redis;
 mod usage;
 mod usage_factory;
 
+pub use configuration::{
+    ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
+};
+pub use postgres::{PostgresConfigurationStore, PostgresConfigurationStoreBuildError};
 pub use redis::RedisUsageStore;
 pub use usage::UsageStore;
 pub use usage::UsageStoreError;

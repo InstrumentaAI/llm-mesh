@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use llm_mesh_gateway::{
     api::v1::models::ChatCompletionRequest,
-    providers::ProviderName,
+    providers::ProviderId,
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
@@ -25,7 +25,7 @@ fn request(model: &str) -> ChatCompletionRequest {
 
 fn target(provider_model: &str) -> RouteTarget {
     RouteTarget {
-        provider: ProviderName::OpenAi,
+        provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }
 }
