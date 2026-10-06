@@ -1,8 +1,8 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 
 use thiserror::Error;
-use tokio::sync::watch;
-use tracing::info;
+use tokio::sync::{oneshot, watch};
+use tracing::{info, warn};
 
 use crate::{
     app_state::{AppState, ConfigurationSnapshotProviders},
@@ -18,6 +18,14 @@ use crate::{
 };
 
 const CONFIGURATION_RELOAD_INTERVAL: Duration = Duration::from_secs(30);
+
+/**
+How long shutdown waits for in-flight requests before abandoning them.
+
+Shorter than the 30-second termination grace period, so the process exits before it is killed.
+This also makes it shorter than the 60-second provider timeout, so slow requests can be cut off.
+*/
+const DRAIN_DEADLINE: Duration = Duration::from_secs(20);
 
 /**
 Owns the gateway's configuration and HTTP-server lifecycle.
@@ -67,15 +75,16 @@ impl GatewayApplication {
     /**
     Runs configuration loading in the background and serves the gateway.
 
-    The listener starts while readiness is false. The configuration manager changes readiness
-    to true only after every registered loader completes its initial load.
+    The listener starts while readiness is false; each configuration domain reports ready once
+    it has published a snapshot. Serving ends on `SIGINT` or `SIGTERM`, after in-flight requests
+    finish or DRAIN_DEADLINE passes.
     */
     pub async fn run(self) -> Result<(), GatewayApplicationError> {
         let listener = tokio::net::TcpListener::bind(self.address).await?;
         let app = router(self.state);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let configuration = Arc::clone(&self.configuration);
-        let configuration_task = tokio::spawn(async move {
+        tokio::spawn(async move {
             configuration.run(shutdown_rx).await;
         });
 
@@ -85,10 +94,41 @@ impl GatewayApplication {
             "llm-mesh gateway started"
         );
 
-        let server_result = axum::serve(listener, app).await;
+        let (drain_tx, drain_rx) = oneshot::channel();
+        // `into_future` so the server can be polled by both `select!`s below.
+        let server = axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = drain_rx.await;
+            })
+            .into_future();
+        tokio::pin!(server);
+
+        // Polling `server` here is what serves requests until a signal arrives. It cannot
+        // complete first: it only returns after `drain_tx` fires, which happens below.
+        tokio::select! {
+            result = &mut server => return result.map_err(GatewayApplicationError::from),
+            () = shutdown_signal() => {}
+        }
+
+        // The configuration worker is told to stop but not waited on: its state is in memory
+        // and the process is about to exit, so there is nothing for it to finish.
         let _ = shutdown_tx.send(true);
-        configuration_task.await?;
-        server_result?;
+        let _ = drain_tx.send(());
+
+        // Stop waiting for in-flight requests on a second signal or at DRAIN_DEADLINE. Any
+        // still running end when the runtime shuts down as `main` returns.
+        tokio::select! {
+            result = &mut server => result?,
+            () = shutdown_signal() => {
+                warn!("second shutdown signal received; abandoning the drain");
+            }
+            () = tokio::time::sleep(DRAIN_DEADLINE) => {
+                warn!(
+                    deadline_seconds = DRAIN_DEADLINE.as_secs(),
+                    "requests still in flight at the shutdown deadline; abandoning the drain"
+                );
+            }
+        }
         Ok(())
     }
 }
@@ -104,6 +144,34 @@ pub enum GatewayApplicationError {
     Configuration(#[from] ConfigurationManagerError),
     #[error("gateway network operation failed: {0}")]
     Io(#[from] std::io::Error),
-    #[error("configuration task failed: {0}")]
-    ConfigurationTask(#[from] tokio::task::JoinError),
+}
+
+/**
+Completes when the process is asked to terminate.
+
+Handling these signals replaces their default of killing the process, which is why the drain
+in [`GatewayApplication::run`] has its own deadline.
+*/
+async fn shutdown_signal() {
+    let interrupt = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("installing the interrupt handler succeeds");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("installing the terminate handler succeeds")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = interrupt => {}
+        () = terminate => {}
+    }
 }
