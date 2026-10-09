@@ -1,8 +1,6 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use thiserror::Error;
-use uuid::Uuid;
 
 use crate::services::{
     ModelCatalogSnapshotPublisher, RawModelCatalogRecord, RawModelCatalogSnapshot,
@@ -28,13 +26,6 @@ struct StoreBackedModelCatalogSource {
     store: Arc<dyn ConfigurationStore>,
 }
 
-#[derive(Debug, Error)]
-#[error("model {model_id} references missing provider {provider_id}")]
-struct MissingModelProvider {
-    model_id: Uuid,
-    provider_id: Uuid,
-}
-
 impl StoreBackedModelCatalogSource {
     fn new(store: Arc<dyn ConfigurationStore>) -> Self {
         Self { store }
@@ -44,32 +35,17 @@ impl StoreBackedModelCatalogSource {
 #[async_trait]
 impl ModelCatalogSource for StoreBackedModelCatalogSource {
     async fn load_catalog(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError> {
-        let configuration = self.store.load_model_configuration().await?;
-        let providers = configuration
-            .providers
+        let models = self
+            .store
+            .load_model_catalog()
+            .await?
             .into_iter()
-            .map(|provider| (provider.id, provider))
-            .collect::<HashMap<_, _>>();
-        let mut models = Vec::new();
-
-        for model in configuration.models {
-            let provider = providers.get(&model.provider_id).ok_or_else(|| {
-                ConfigurationSourceError::invalid_data(MissingModelProvider {
-                    model_id: model.id,
-                    provider_id: model.provider_id,
-                })
-            })?;
-
-            if !model.enabled || !provider.enabled {
-                continue;
-            }
-
-            models.push(RawModelCatalogRecord {
-                model: model.name.clone(),
-                provider: provider.provider_type.clone(),
-                provider_model: model.name,
-            });
-        }
+            .map(|record| RawModelCatalogRecord {
+                model: record.model_name.clone(),
+                provider: record.provider_type,
+                provider_model: record.model_name,
+            })
+            .collect();
 
         Ok(RawModelCatalogSnapshot { models })
     }

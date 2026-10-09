@@ -4,24 +4,21 @@ use std::{
 };
 
 use async_trait::async_trait;
-use bigdecimal::BigDecimal;
-use serde_json::Value;
-use sqlx::{PgPool, Row, postgres::PgPoolOptions, postgres::PgRow};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use thiserror::Error;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{
     ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
-    StoredModelConfiguration, StoredModelRecord, StoredProviderRecord,
+    StoredModelCatalogRecord,
 };
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const POSTGRES_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_OPERATION: &str = "connect";
 const LIST_CLIENTS_OPERATION: &str = "list_clients";
-const LIST_PROVIDERS_OPERATION: &str = "list_providers";
-const LIST_MODELS_OPERATION: &str = "list_models";
+const LOAD_MODEL_CATALOG_OPERATION: &str = "load_model_catalog";
 
 const LIST_CLIENTS_QUERY: &str = r#"
     SELECT
@@ -36,48 +33,14 @@ const LIST_CLIENTS_QUERY: &str = r#"
     ORDER BY id
 "#;
 
-const LIST_PROVIDERS_QUERY: &str = r#"
+const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     SELECT
-        id,
-        name,
-        provider_type,
-        base_url,
-        credential_reference,
-        region,
-        enabled,
-        timeout_ms,
-        max_retries,
-        settings,
-        created_at,
-        updated_at
-    FROM providers
-    ORDER BY id
-"#;
-
-const LIST_MODELS_QUERY: &str = r#"
-    SELECT
-        id,
-        provider_id,
-        name,
-        display_name,
-        model_type,
-        enabled,
-        supports_streaming,
-        supports_tools,
-        supports_vision,
-        context_window_tokens,
-        max_output_tokens,
-        input_token_price,
-        cache_read_input_token_price,
-        cache_write_input_token_price,
-        output_token_price,
-        price_per_tokens,
-        currency,
-        settings,
-        created_at,
-        updated_at
-    FROM models
-    ORDER BY id
+        m.name AS model_name,
+        p.provider_type
+    FROM models AS m
+    JOIN providers AS p ON p.id = m.provider_id
+    WHERE m.enabled AND p.enabled
+    ORDER BY m.name
 "#;
 
 type ClientRow = (
@@ -160,74 +123,6 @@ impl PostgresConfigurationStore {
             error => ConfigurationStoreError::query_failed(operation, error),
         }
     }
-
-    async fn list_providers(&self) -> Result<Vec<StoredProviderRecord>, ConfigurationStoreError> {
-        let rows = sqlx::query(LIST_PROVIDERS_QUERY)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| Self::map_query_error(LIST_PROVIDERS_OPERATION, error))?;
-
-        rows.into_iter()
-            .map(Self::provider_from_row)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| Self::map_query_error(LIST_PROVIDERS_OPERATION, error))
-    }
-
-    async fn list_models(&self) -> Result<Vec<StoredModelRecord>, ConfigurationStoreError> {
-        let rows = sqlx::query(LIST_MODELS_QUERY)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| Self::map_query_error(LIST_MODELS_OPERATION, error))?;
-
-        rows.into_iter()
-            .map(Self::model_from_row)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| Self::map_query_error(LIST_MODELS_OPERATION, error))
-    }
-
-    fn provider_from_row(row: PgRow) -> Result<StoredProviderRecord, sqlx::Error> {
-        Ok(StoredProviderRecord {
-            id: row.try_get("id")?,
-            name: row.try_get("name")?,
-            provider_type: row.try_get("provider_type")?,
-            base_url: row.try_get("base_url")?,
-            credential_reference: row.try_get("credential_reference")?,
-            region: row.try_get("region")?,
-            enabled: row.try_get("enabled")?,
-            timeout_ms: row.try_get("timeout_ms")?,
-            max_retries: row.try_get("max_retries")?,
-            settings: row.try_get::<Value, _>("settings")?,
-            created_at: SystemTime::from(row.try_get::<OffsetDateTime, _>("created_at")?),
-            updated_at: SystemTime::from(row.try_get::<OffsetDateTime, _>("updated_at")?),
-        })
-    }
-
-    fn model_from_row(row: PgRow) -> Result<StoredModelRecord, sqlx::Error> {
-        Ok(StoredModelRecord {
-            id: row.try_get("id")?,
-            provider_id: row.try_get("provider_id")?,
-            name: row.try_get("name")?,
-            display_name: row.try_get("display_name")?,
-            model_type: row.try_get("model_type")?,
-            enabled: row.try_get("enabled")?,
-            supports_streaming: row.try_get("supports_streaming")?,
-            supports_tools: row.try_get("supports_tools")?,
-            supports_vision: row.try_get("supports_vision")?,
-            context_window_tokens: row.try_get("context_window_tokens")?,
-            max_output_tokens: row.try_get("max_output_tokens")?,
-            input_token_price: row.try_get::<Option<BigDecimal>, _>("input_token_price")?,
-            cache_read_input_token_price: row
-                .try_get::<Option<BigDecimal>, _>("cache_read_input_token_price")?,
-            cache_write_input_token_price: row
-                .try_get::<Option<BigDecimal>, _>("cache_write_input_token_price")?,
-            output_token_price: row.try_get::<Option<BigDecimal>, _>("output_token_price")?,
-            price_per_tokens: row.try_get("price_per_tokens")?,
-            currency: row.try_get("currency")?,
-            settings: row.try_get::<Value, _>("settings")?,
-            created_at: SystemTime::from(row.try_get::<OffsetDateTime, _>("created_at")?),
-            updated_at: SystemTime::from(row.try_get::<OffsetDateTime, _>("updated_at")?),
-        })
-    }
 }
 
 #[async_trait]
@@ -258,12 +153,20 @@ impl ConfigurationStore for PostgresConfigurationStore {
             .collect())
     }
 
-    async fn load_model_configuration(
+    async fn load_model_catalog(
         &self,
-    ) -> Result<StoredModelConfiguration, ConfigurationStoreError> {
-        let providers = self.list_providers().await?;
-        let models = self.list_models().await?;
+    ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
+        let rows = sqlx::query_as::<_, (String, String)>(LOAD_MODEL_CATALOG_QUERY)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| Self::map_query_error(LOAD_MODEL_CATALOG_OPERATION, error))?;
 
-        Ok(StoredModelConfiguration { providers, models })
+        Ok(rows
+            .into_iter()
+            .map(|(model_name, provider_type)| StoredModelCatalogRecord {
+                model_name,
+                provider_type,
+            })
+            .collect())
     }
 }

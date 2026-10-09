@@ -23,7 +23,7 @@ use llm_mesh_gateway::{
     },
     stores::{
         ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
-        StoredModelConfiguration,
+        StoredModelCatalogRecord,
     },
 };
 use sha2::{Digest, Sha256};
@@ -78,10 +78,10 @@ impl ConfigurationStore for FakeConfigurationStore {
             })
     }
 
-    async fn load_model_configuration(
+    async fn load_model_catalog(
         &self,
-    ) -> Result<StoredModelConfiguration, ConfigurationStoreError> {
-        Ok(StoredModelConfiguration::default())
+    ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
     }
 }
 
