@@ -5,13 +5,29 @@ repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 compose_file="${repository_root}/compose.yaml"
 chart_directory="${repository_root}/charts/llm-mesh-gateway"
 local_values="${chart_directory}/values-local.yaml"
+postgres_migration_script="${repository_root}/deployment/local/postgres/migrate.sh"
+postgres_configuration_script="${repository_root}/deployment/local/postgres/configure.sh"
 
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
 helm_release="${HELM_RELEASE:-llm-mesh-gateway}"
+runtime_secret="${RUNTIME_SECRET:-llm-mesh-gateway-runtime}"
 gateway_image_repository="${GATEWAY_IMAGE_REPOSITORY:-llm-mesh-gateway}"
 gateway_image_tag="${GATEWAY_IMAGE_TAG:-dev}"
 gateway_image="${gateway_image_repository}:${gateway_image_tag}"
+postgres_database="${POSTGRES_DB:-llm_mesh}"
+postgres_user="${POSTGRES_USER:-llm_mesh}"
+postgres_password="${POSTGRES_PASSWORD:-llm_mesh_local}"
+postgres_port="${POSTGRES_PORT:-5432}"
+database_url="${DATABASE_URL:-postgres://${postgres_user}:${postgres_password}@localhost:${postgres_port}/${postgres_database}}"
+gateway_database_url="${GATEWAY_DATABASE_URL:-postgres://${postgres_user}:${postgres_password}@host.minikube.internal:${postgres_port}/${postgres_database}}"
+
+require_variable() {
+  if [ -z "${!1:-}" ]; then
+    echo "$1 must be set" >&2
+    exit 1
+  fi
+}
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -23,6 +39,11 @@ require_command() {
 require_command docker
 require_command minikube
 require_command helm
+require_command sqlx
+require_command kubectl
+require_variable OPENAI_API_KEY
+require_variable OPENAI_MODEL
+require_variable LLM_MESH_CLIENT_API_KEY
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is not running" >&2
@@ -34,6 +55,18 @@ docker compose --file "$compose_file" up \
   --detach \
   --wait \
   postgres redis-primary redis-replica
+
+echo "Applying PostgreSQL migrations"
+DATABASE_URL="$database_url" "$postgres_migration_script"
+
+echo "Configuring local client and OpenAI model"
+POSTGRES_DB="$postgres_database" \
+POSTGRES_USER="$postgres_user" \
+POSTGRES_PASSWORD="$postgres_password" \
+OPENAI_MODEL="$OPENAI_MODEL" \
+OPENAI_BASE_URL="${OPENAI_BASE_URL:-}" \
+LLM_MESH_CLIENT_API_KEY="$LLM_MESH_CLIENT_API_KEY" \
+  "$postgres_configuration_script"
 
 echo "Initializing Redis Cluster"
 docker compose --file "$compose_file" run --rm redis-cluster-init
@@ -49,6 +82,22 @@ if ! minikube status --profile "$minikube_profile" >/dev/null 2>&1; then
   minikube start --profile "$minikube_profile" --driver docker
 fi
 
+echo "Creating local gateway runtime secret"
+kubectl --context "$minikube_profile" create namespace "$kubernetes_namespace" \
+  --dry-run=client \
+  --output yaml | kubectl --context "$minikube_profile" apply --filename - >/dev/null
+{
+  printf 'DATABASE_URL=%s\n' "$gateway_database_url"
+  printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY"
+  if [ -n "${OPENAI_BASE_URL:-}" ]; then
+    printf 'OPENAI_BASE_URL=%s\n' "$OPENAI_BASE_URL"
+  fi
+} | kubectl --context "$minikube_profile" create secret generic "$runtime_secret" \
+  --namespace "$kubernetes_namespace" \
+  --from-env-file=/dev/stdin \
+  --dry-run=client \
+  --output yaml | kubectl --context "$minikube_profile" apply --filename - >/dev/null
+
 echo "Loading ${gateway_image} into Minikube"
 minikube image load "$gateway_image" --profile "$minikube_profile"
 
@@ -59,9 +108,19 @@ helm --kube-context "$minikube_profile" upgrade --install "$helm_release" "$char
   --values "$local_values" \
   --set-string "image.repository=${gateway_image_repository}" \
   --set-string "image.tag=${gateway_image_tag}" \
+  --set-string "runtimeSecret.name=${runtime_secret}" \
   --wait \
   --timeout 2m
 
+# Environment variables from a Secret are read only when the pod starts.
+kubectl --context "$minikube_profile" rollout restart \
+  --namespace "$kubernetes_namespace" \
+  "deployment/${helm_release}" >/dev/null
+kubectl --context "$minikube_profile" rollout status \
+  --namespace "$kubernetes_namespace" \
+  "deployment/${helm_release}" \
+  --timeout 2m
+
 echo "Gateway is ready"
-echo "Run the following command to open it:"
-echo "minikube service ${helm_release} --profile ${minikube_profile} --namespace ${kubernetes_namespace}"
+echo "Run a real request with:"
+echo "OPENAI_MODEL=${OPENAI_MODEL} LLM_MESH_CLIENT_API_KEY=<local-client-key> ./deployment/local/smoke-test.sh"

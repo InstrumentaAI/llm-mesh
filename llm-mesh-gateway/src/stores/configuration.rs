@@ -16,6 +16,13 @@ pub struct StoredClientAuthenticationRecord {
     pub revoked_at: Option<SystemTime>,
 }
 
+/// Model-catalog entry retrieved from durable storage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredModelCatalogRecord {
+    pub model_name: String,
+    pub provider_type: String,
+}
+
 /// Backend-independent failures returned by durable configuration storage.
 #[derive(Debug, Error)]
 pub enum ConfigurationStoreError {
@@ -93,4 +100,8 @@ pub trait ConfigurationStore: Send + Sync {
     async fn list_clients(
         &self,
     ) -> Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError>;
+
+    async fn load_model_catalog(
+        &self,
+    ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError>;
 }

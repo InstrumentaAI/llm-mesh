@@ -9,12 +9,16 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord};
+use super::{
+    ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
+    StoredModelCatalogRecord,
+};
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const POSTGRES_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_OPERATION: &str = "connect";
 const LIST_CLIENTS_OPERATION: &str = "list_clients";
+const LOAD_MODEL_CATALOG_OPERATION: &str = "load_model_catalog";
 
 const LIST_CLIENTS_QUERY: &str = r#"
     SELECT
@@ -27,6 +31,16 @@ const LIST_CLIENTS_QUERY: &str = r#"
         revoked_at
     FROM clients
     ORDER BY id
+"#;
+
+const LOAD_MODEL_CATALOG_QUERY: &str = r#"
+    SELECT
+        m.name AS model_name,
+        p.provider_type
+    FROM models AS m
+    JOIN providers AS p ON p.id = m.provider_id
+    WHERE m.enabled AND p.enabled
+    ORDER BY m.name
 "#;
 
 type ClientRow = (
@@ -136,6 +150,23 @@ impl ConfigurationStore for PostgresConfigurationStore {
                     }
                 },
             )
+            .collect())
+    }
+
+    async fn load_model_catalog(
+        &self,
+    ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
+        let rows = sqlx::query_as::<_, (String, String)>(LOAD_MODEL_CATALOG_QUERY)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| Self::map_query_error(LOAD_MODEL_CATALOG_OPERATION, error))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|(model_name, provider_type)| StoredModelCatalogRecord {
+                model_name,
+                provider_type,
+            })
             .collect())
     }
 }

@@ -3,8 +3,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::services::{
-    ModelCatalogSnapshotPublisher, RawModelCatalogSnapshot, build_model_catalog_snapshot,
+    ModelCatalogSnapshotPublisher, RawModelCatalogRecord, RawModelCatalogSnapshot,
+    build_model_catalog_snapshot,
 };
+use crate::stores::ConfigurationStore;
 
 use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceError};
 
@@ -20,12 +22,52 @@ pub struct ModelCatalogConfigurationLoader {
     publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
 }
 
+struct StoreBackedModelCatalogSource {
+    store: Arc<dyn ConfigurationStore>,
+}
+
+impl StoreBackedModelCatalogSource {
+    fn new(store: Arc<dyn ConfigurationStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl ModelCatalogSource for StoreBackedModelCatalogSource {
+    async fn load_catalog(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError> {
+        let models = self
+            .store
+            .load_model_catalog()
+            .await?
+            .into_iter()
+            .map(|record| RawModelCatalogRecord {
+                model: record.model_name.clone(),
+                provider: record.provider_type,
+                provider_model: record.model_name,
+            })
+            .collect();
+
+        Ok(RawModelCatalogSnapshot { models })
+    }
+}
+
 impl ModelCatalogConfigurationLoader {
     pub fn new(
         source: Arc<dyn ModelCatalogSource>,
         publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
     ) -> Self {
         Self { source, publisher }
+    }
+
+    /// Creates a model-catalog loader backed by durable configuration storage.
+    pub fn from_store(
+        store: Arc<dyn ConfigurationStore>,
+        publisher: Arc<dyn ModelCatalogSnapshotPublisher>,
+    ) -> Self {
+        Self::new(
+            Arc::new(StoreBackedModelCatalogSource::new(store)),
+            publisher,
+        )
     }
 }
 
@@ -42,3 +84,6 @@ impl ConfigurationLoader for ModelCatalogConfigurationLoader {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

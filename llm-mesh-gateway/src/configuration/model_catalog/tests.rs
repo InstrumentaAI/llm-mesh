@@ -1,0 +1,46 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use super::*;
+use crate::stores::{
+    ConfigurationStoreError, StoredClientAuthenticationRecord, StoredModelCatalogRecord,
+};
+
+struct StaticConfigurationStore(Vec<StoredModelCatalogRecord>);
+
+#[async_trait]
+impl ConfigurationStore for StaticConfigurationStore {
+    async fn list_clients(
+        &self,
+    ) -> Result<Vec<StoredClientAuthenticationRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn load_model_catalog(
+        &self,
+    ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn store_backed_source_maps_catalog_records() {
+    let source = StoreBackedModelCatalogSource::new(Arc::new(StaticConfigurationStore(vec![
+        StoredModelCatalogRecord {
+            model_name: "gpt-4o".to_owned(),
+            provider_type: "openai".to_owned(),
+        },
+    ])));
+
+    let catalog = source.load_catalog().await.unwrap();
+
+    assert_eq!(
+        catalog.models,
+        vec![RawModelCatalogRecord {
+            model: "gpt-4o".to_owned(),
+            provider: "openai".to_owned(),
+            provider_model: "gpt-4o".to_owned(),
+        }]
+    );
+}
