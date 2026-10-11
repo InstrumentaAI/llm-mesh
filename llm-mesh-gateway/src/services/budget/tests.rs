@@ -12,7 +12,23 @@ struct RecordingUsageStore {
 
 #[async_trait]
 impl UsageStore for RecordingUsageStore {
+    async fn get_budget_policy(
+        &self,
+        _client_id: &str,
+    ) -> Result<Option<RuntimeBudgetPolicy>, UsageStoreError> {
+        Ok(None)
+    }
+
     async fn get_usage(&self, _key: &str) -> Result<u64, UsageStoreError> {
+        Ok(0)
+    }
+
+    async fn increment_usage(
+        &self,
+        _key: &str,
+        _amount: u64,
+        _expires_at: u64,
+    ) -> Result<u64, UsageStoreError> {
         Ok(0)
     }
 

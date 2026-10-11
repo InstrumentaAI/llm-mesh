@@ -6,23 +6,26 @@ use axum::{
     http::{Request, StatusCode},
 };
 use llm_mesh_gateway::{
-    api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::{AppState, ConfigurationSnapshotProviders},
     providers::ProviderRegistry,
     routes::router,
-    services::{UsageError, UsageService, default_authentication_service, default_policy_service},
+    services::{
+        QuotaContext, UsageError, UsageService, default_authentication_service,
+        default_policy_service,
+    },
 };
 use tower::ServiceExt;
+use uuid::Uuid;
 
 struct TestUsageService;
 
 #[async_trait]
 impl UsageService for TestUsageService {
-    async fn track_chat_completion(
-        &self,
-        _request: &ChatCompletionRequest,
-        _response: &ChatCompletionResponse,
-    ) -> Result<(), UsageError> {
+    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+        Ok(None)
+    }
+
+    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
         Ok(())
     }
 
@@ -35,11 +38,11 @@ struct UnavailableUsageService;
 
 #[async_trait]
 impl UsageService for UnavailableUsageService {
-    async fn track_chat_completion(
-        &self,
-        _request: &ChatCompletionRequest,
-        _response: &ChatCompletionResponse,
-    ) -> Result<(), UsageError> {
+    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+        Ok(None)
+    }
+
+    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
         Ok(())
     }
 

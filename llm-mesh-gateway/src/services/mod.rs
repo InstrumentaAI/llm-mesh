@@ -34,4 +34,4 @@ pub use routing::{
     ModelRoutingSnapshotError, ModelRoutingSnapshotPublisher, RawModelRoutingRecord,
     RawModelRoutingSnapshot, RouteTarget, build_model_routing_snapshot,
 };
-pub use usage::{UsageError, UsageService, default_usage_service};
+pub use usage::{QuotaContext, UsageError, UsageService, default_usage_service};

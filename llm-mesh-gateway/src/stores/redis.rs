@@ -13,7 +13,18 @@ const REDIS_CLUSTER_NODES_ENV: &str = "REDIS_CLUSTER_NODES";
 const REDIS_CLUSTER_RETRIES_ENV: &str = "REDIS_CLUSTER_RETRIES";
 const DEFAULT_REDIS_CLUSTER_RETRIES: u32 = 5;
 const BUDGET_POLICIES_KEY: &str = "llm-mesh:budget-policies";
+const GET_BUDGET_POLICY_OPERATION: &str = "get_budget_policy";
+const INCREMENT_USAGE_OPERATION: &str = "increment_usage";
 const REPLACE_BUDGET_POLICIES_OPERATION: &str = "replace_budget_policies";
+
+const INCREMENT_USAGE_SCRIPT: &str = r#"
+    local existed = redis.call('EXISTS', KEYS[1])
+    local current = redis.call('INCRBY', KEYS[1], ARGV[1])
+    if existed == 0 then
+        redis.call('EXPIREAT', KEYS[1], ARGV[2])
+    end
+    return current
+"#;
 
 /// Redis cluster configuration loaded from the process environment.
 struct RedisConfig {
@@ -178,6 +189,29 @@ impl RedisUsageStore {
 
 #[async_trait]
 impl UsageStore for RedisUsageStore {
+    async fn get_budget_policy(
+        &self,
+        client_id: &str,
+    ) -> Result<Option<RuntimeBudgetPolicy>, UsageStoreError> {
+        Self::validate_key(client_id, GET_BUDGET_POLICY_OPERATION)?;
+        let mut connection = self.connection();
+        let serialized = redis::cmd("HGET")
+            .arg(BUDGET_POLICIES_KEY)
+            .arg(client_id)
+            .query_async::<Option<String>>(&mut connection)
+            .await
+            .map_err(|error| Self::map_redis_error(GET_BUDGET_POLICY_OPERATION, error))?;
+
+        serialized
+            .map(|policy| {
+                serde_json::from_str(&policy).map_err(|error| UsageStoreError::InvalidData {
+                    operation: GET_BUDGET_POLICY_OPERATION,
+                    message: error.to_string(),
+                })
+            })
+            .transpose()
+    }
+
     async fn get_usage(&self, key: &str) -> Result<u64, UsageStoreError> {
         match Self::validate_key(key, "get_usage") {
             Ok(()) => {}
@@ -188,15 +222,46 @@ impl UsageStore for RedisUsageStore {
 
         match redis::cmd("GET")
             .arg(key)
-            .query_async(&mut connection)
+            .query_async::<Option<u64>>(&mut connection)
             .await
         {
             Ok(usage) => {
                 debug!(operation = "get_usage", "Redis usage operation completed");
-                Ok(usage)
+                Ok(usage.unwrap_or_default())
             }
             Err(error) => Err(Self::map_redis_error("get_usage", error)),
         }
+    }
+
+    async fn increment_usage(
+        &self,
+        key: &str,
+        amount: u64,
+        expires_at: u64,
+    ) -> Result<u64, UsageStoreError> {
+        Self::validate_key(key, INCREMENT_USAGE_OPERATION)?;
+        let amount = i64::try_from(amount).map_err(|_| UsageStoreError::InvalidData {
+            operation: INCREMENT_USAGE_OPERATION,
+            message: "usage increment exceeds Redis integer range".to_owned(),
+        })?;
+        let expires_at = i64::try_from(expires_at).map_err(|_| UsageStoreError::InvalidData {
+            operation: INCREMENT_USAGE_OPERATION,
+            message: "usage expiry exceeds Redis integer range".to_owned(),
+        })?;
+
+        let mut connection = self.connection();
+        let current = redis::Script::new(INCREMENT_USAGE_SCRIPT)
+            .key(key)
+            .arg(amount)
+            .arg(expires_at)
+            .invoke_async::<i64>(&mut connection)
+            .await
+            .map_err(|error| Self::map_redis_error(INCREMENT_USAGE_OPERATION, error))?;
+
+        u64::try_from(current).map_err(|_| UsageStoreError::InvalidData {
+            operation: INCREMENT_USAGE_OPERATION,
+            message: "usage counter became negative".to_owned(),
+        })
     }
 
     async fn delete_usage(&self, key: &str) -> Result<(), UsageStoreError> {
