@@ -1,7 +1,18 @@
 use std::error::Error;
 
 use async_trait::async_trait;
+use serde::Serialize;
 use thiserror::Error;
+
+/// Validated budget policy representation stored in the shared runtime store.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct RuntimeBudgetPolicy {
+    pub policy_id: String,
+    pub client_id: String,
+    pub quota: u64,
+    pub period: String,
+    pub timezone: String,
+}
 
 /// Defines the persistence operations required by the usage service.
 ///
@@ -41,6 +52,12 @@ pub trait UsageStore: Send + Sync {
     async fn reset_usage(&self, key: &str) -> Result<(), UsageStoreError>;
     async fn set_usage(&self, key: &str, amount: u64) -> Result<(), UsageStoreError>;
     async fn delete_usage(&self, key: &str) -> Result<(), UsageStoreError>;
+
+    /// Atomically replaces all active client budget-policy definitions.
+    async fn replace_budget_policies(
+        &self,
+        policies: &[RuntimeBudgetPolicy],
+    ) -> Result<(), UsageStoreError>;
 
     /// Confirms the store's backing dependency is reachable.
     async fn ping(&self) -> Result<(), UsageStoreError>;

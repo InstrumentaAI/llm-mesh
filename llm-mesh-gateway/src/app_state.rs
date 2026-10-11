@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use crate::providers::{Provider, ProviderId, ProviderRegistry, default_provider_registry};
 use crate::services::{
-    ApiKeyAuthenticationService, AuthenticationService, ClientIdentitySnapshot,
-    InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
-    ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
-    UsageService, default_usage_service,
+    ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
+    ClientIdentitySnapshot, InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
+    InMemoryModelRoutingProvider, ModelCatalogSnapshot, ModelRoutingPolicyService,
+    ModelRoutingSnapshot, PolicyService, UsageService, default_usage_service,
 };
-use crate::stores::{UsageStoreBuildError, default_usage_store};
+use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 
 /// Shared dependencies available to request handlers and middleware.
 ///
@@ -19,6 +19,7 @@ pub struct AppState {
     authentication_service: Arc<dyn AuthenticationService>,
     policy_service: Arc<dyn PolicyService>,
     usage_service: Arc<dyn UsageService>,
+    budget_policy_service: Option<Arc<BudgetPolicyService>>,
     providers: Arc<ProviderRegistry>,
     configuration: Option<ConfigurationSnapshotProviders>,
 }
@@ -84,7 +85,18 @@ impl AppState {
             Err(error) => return Err(error),
         };
 
-        // Each managed configuration domain owns an independent atomic snapshot. The empty
+        Ok(Self::from_defaults_with_configuration_and_usage_store(
+            configuration,
+            usage_store,
+        ))
+    }
+
+    /// Creates default services over an already constructed shared runtime store.
+    pub fn from_defaults_with_configuration_and_usage_store(
+        configuration: ConfigurationSnapshotProviders,
+        usage_store: Arc<dyn UsageStore>,
+    ) -> Self {
+        // Each managed in-memory configuration domain owns an independent atomic snapshot. The empty
         // snapshots fail closed until their configuration workers publish validated data.
         let authentication_service = Arc::new(ApiKeyAuthenticationService::new(
             configuration.client_identities(),
@@ -94,13 +106,13 @@ impl AppState {
             configuration.model_catalog(),
         ));
 
-        Ok(Self::new(
+        Self::new(
             authentication_service,
             policy_service,
             default_usage_service(usage_store),
             Arc::new(default_provider_registry()),
         )
-        .with_configuration_snapshot_providers(configuration))
+        .with_configuration_snapshot_providers(configuration)
     }
 
     /// Creates application state from the gateway's shared services.
@@ -114,6 +126,7 @@ impl AppState {
             authentication_service,
             policy_service,
             usage_service,
+            budget_policy_service: None,
             providers,
             configuration: None,
         }
@@ -125,6 +138,15 @@ impl AppState {
         configuration: ConfigurationSnapshotProviders,
     ) -> Self {
         self.configuration = Some(configuration);
+        self
+    }
+
+    /// Installs the service whose initial Redis publication participates in readiness.
+    pub fn with_budget_policy_service(
+        mut self,
+        budget_policy_service: Arc<BudgetPolicyService>,
+    ) -> Self {
+        self.budget_policy_service = Some(budget_policy_service);
         self
     }
 
@@ -155,8 +177,15 @@ impl AppState {
 
     /** Returns whether every required configuration domain has completed its initial load. */
     pub fn is_configuration_ready(&self) -> bool {
-        self.configuration
+        let snapshots_ready = self
+            .configuration
             .as_ref()
-            .is_some_and(ConfigurationSnapshotProviders::is_ready)
+            .is_some_and(ConfigurationSnapshotProviders::is_ready);
+        let budget_policies_ready = self
+            .budget_policy_service
+            .as_ref()
+            .is_none_or(|service| service.is_ready());
+
+        snapshots_ready && budget_policies_ready
     }
 }

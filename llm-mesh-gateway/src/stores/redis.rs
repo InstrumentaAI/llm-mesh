@@ -7,12 +7,13 @@ use redis::{
 };
 use tracing::{debug, error, info, warn};
 
-use super::UsageStore;
-use super::UsageStoreError;
+use super::{RuntimeBudgetPolicy, UsageStore, UsageStoreError};
 
 const REDIS_CLUSTER_NODES_ENV: &str = "REDIS_CLUSTER_NODES";
 const REDIS_CLUSTER_RETRIES_ENV: &str = "REDIS_CLUSTER_RETRIES";
 const DEFAULT_REDIS_CLUSTER_RETRIES: u32 = 5;
+const BUDGET_POLICIES_KEY: &str = "llm-mesh:budget-policies";
+const REPLACE_BUDGET_POLICIES_OPERATION: &str = "replace_budget_policies";
 
 /// Redis cluster configuration loaded from the process environment.
 struct RedisConfig {
@@ -264,6 +265,41 @@ impl UsageStore for RedisUsageStore {
             }
             Err(error) => Err(Self::map_redis_error("set_usage", error)),
         }
+    }
+
+    async fn replace_budget_policies(
+        &self,
+        policies: &[RuntimeBudgetPolicy],
+    ) -> Result<(), UsageStoreError> {
+        let serialized = policies
+            .iter()
+            .map(|policy| serde_json::to_string(policy).map(|value| (&policy.client_id, value)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| UsageStoreError::InvalidData {
+                operation: REPLACE_BUDGET_POLICIES_OPERATION,
+                message: error.to_string(),
+            })?;
+
+        let mut pipeline = redis::pipe();
+        pipeline.atomic().del(BUDGET_POLICIES_KEY).ignore();
+        for (client_id, policy) in serialized {
+            pipeline
+                .hset(BUDGET_POLICIES_KEY, client_id, policy)
+                .ignore();
+        }
+
+        let mut connection = self.connection();
+        pipeline
+            .query_async::<()>(&mut connection)
+            .await
+            .map_err(|error| Self::map_redis_error(REPLACE_BUDGET_POLICIES_OPERATION, error))?;
+
+        debug!(
+            operation = REPLACE_BUDGET_POLICIES_OPERATION,
+            policy_count = policies.len(),
+            "Redis budget-policy configuration replaced"
+        );
+        Ok(())
     }
 
     async fn ping(&self) -> Result<(), UsageStoreError> {

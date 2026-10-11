@@ -3,7 +3,8 @@ use std::{error::Error as StdError, time::Duration};
 use thiserror::Error;
 
 use crate::services::{
-    ClientIdentitySnapshotError, ModelCatalogSnapshotError, ModelRoutingSnapshotError,
+    BudgetPolicyPublicationError, BudgetPolicySnapshotError, ClientIdentitySnapshotError,
+    ModelCatalogSnapshotError, ModelRoutingSnapshotError,
 };
 use crate::stores::ConfigurationStoreError;
 
@@ -90,6 +91,10 @@ pub enum ConfigurationLoaderError {
     InvalidRoutingSnapshot(#[from] ModelRoutingSnapshotError),
     #[error("loaded model-catalog configuration is invalid: {0}")]
     InvalidModelCatalogSnapshot(#[from] ModelCatalogSnapshotError),
+    #[error("loaded budget-policy configuration is invalid: {0}")]
+    InvalidBudgetPolicySnapshot(#[from] BudgetPolicySnapshotError),
+    #[error(transparent)]
+    BudgetPolicyPublication(#[from] BudgetPolicyPublicationError),
 }
 
 /** Failures produced while constructing the configuration manager. */

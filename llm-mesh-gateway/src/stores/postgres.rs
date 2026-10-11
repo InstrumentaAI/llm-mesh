@@ -10,8 +10,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{
-    ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
-    StoredModelCatalogRecord,
+    ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
+    StoredClientAuthenticationRecord, StoredModelCatalogRecord,
 };
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
@@ -19,6 +19,7 @@ const POSTGRES_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_OPERATION: &str = "connect";
 const LIST_CLIENTS_OPERATION: &str = "list_clients";
 const LOAD_MODEL_CATALOG_OPERATION: &str = "load_model_catalog";
+const LOAD_BUDGET_POLICIES_OPERATION: &str = "load_budget_policies";
 
 const LIST_CLIENTS_QUERY: &str = r#"
     SELECT
@@ -41,6 +42,18 @@ const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     JOIN providers AS p ON p.id = m.provider_id
     WHERE m.enabled AND p.enabled
     ORDER BY m.name
+"#;
+
+const LOAD_BUDGET_POLICIES_QUERY: &str = r#"
+    SELECT
+        id,
+        client_id,
+        limit_amount,
+        period,
+        timezone,
+        enabled
+    FROM budget_policies
+    ORDER BY client_id
 "#;
 
 type ClientRow = (
@@ -166,6 +179,31 @@ impl ConfigurationStore for PostgresConfigurationStore {
             .map(|(model_name, provider_type)| StoredModelCatalogRecord {
                 model_name,
                 provider_type,
+            })
+            .collect())
+    }
+
+    async fn load_budget_policies(
+        &self,
+    ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError> {
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, i64, String, String, bool)>(
+            LOAD_BUDGET_POLICIES_QUERY,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| Self::map_query_error(LOAD_BUDGET_POLICIES_OPERATION, error))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|(id, client_id, limit_amount, period, timezone, enabled)| {
+                StoredBudgetPolicyRecord {
+                    id,
+                    client_id,
+                    limit_amount,
+                    period,
+                    timezone,
+                    enabled,
+                }
             })
             .collect())
     }
