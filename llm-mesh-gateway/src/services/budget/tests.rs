@@ -49,8 +49,7 @@ fn raw_policy(limit_amount: i64, enabled: bool) -> RawBudgetPolicyRecord {
         id: uuid::Uuid::from_u128(1),
         client_id: uuid::Uuid::from_u128(2),
         limit_amount,
-        period: "day".to_owned(),
-        timezone: "UTC".to_owned(),
+        period_hours: 24,
         enabled,
     }
 }
@@ -78,6 +77,21 @@ fn rejects_non_positive_quotas() {
     }
 }
 
+#[test]
+fn rejects_non_positive_period_hours() {
+    for period_hours in [-1, 0] {
+        let mut policy = raw_policy(10_000, true);
+        policy.period_hours = period_hours;
+
+        assert!(matches!(
+            build_budget_policy_snapshot(RawBudgetPolicySnapshot {
+                policies: vec![policy],
+            }),
+            Err(BudgetPolicySnapshotError::NonPositivePeriodHours { .. })
+        ));
+    }
+}
+
 #[tokio::test]
 async fn service_publishes_runtime_policies_and_becomes_ready() {
     let store = Arc::new(RecordingUsageStore::default());
@@ -101,8 +115,7 @@ async fn service_publishes_runtime_policies_and_becomes_ready() {
             policy_id: uuid::Uuid::from_u128(1).to_string(),
             client_id: uuid::Uuid::from_u128(2).to_string(),
             quota: 10_000,
-            period: "day".to_owned(),
-            timezone: "UTC".to_owned(),
+            period_hours: 24,
         }]
     );
 }

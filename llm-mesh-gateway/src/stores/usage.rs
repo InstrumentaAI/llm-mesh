@@ -10,8 +10,7 @@ pub struct RuntimeBudgetPolicy {
     pub policy_id: String,
     pub client_id: String,
     pub quota: u64,
-    pub period: String,
-    pub timezone: String,
+    pub period_hours: u32,
 }
 
 /// Defines the persistence operations required by the usage service.

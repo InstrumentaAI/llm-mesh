@@ -40,8 +40,7 @@ impl From<StoredBudgetPolicyRecord> for RawBudgetPolicyRecord {
             id: record.id,
             client_id: record.client_id,
             limit_amount: record.limit_amount,
-            period: record.period,
-            timezone: record.timezone,
+            period_hours: record.period_hours,
             enabled: record.enabled,
         }
     }

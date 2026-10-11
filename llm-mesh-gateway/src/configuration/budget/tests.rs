@@ -54,8 +54,7 @@ fn stored_policy() -> StoredBudgetPolicyRecord {
         id: Uuid::from_u128(1),
         client_id: Uuid::from_u128(2),
         limit_amount: 50_000,
-        period: "day".to_owned(),
-        timezone: "UTC".to_owned(),
+        period_hours: 24,
         enabled: true,
     }
 }
@@ -74,8 +73,7 @@ async fn store_backed_source_maps_budget_policy_records() {
             id: Uuid::from_u128(1),
             client_id: Uuid::from_u128(2),
             limit_amount: 50_000,
-            period: "day".to_owned(),
-            timezone: "UTC".to_owned(),
+            period_hours: 24,
             enabled: true,
         }]
     );
