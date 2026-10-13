@@ -3,10 +3,17 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use futures_util::{StreamExt, stream};
 use llm_mesh_gateway::{
-    api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
+    api::v1::models::{
+        ChatCompletionChunk, ChatCompletionChunkChoice, ChatCompletionRequest,
+        ChatCompletionResponse,
+    },
     app_state::AppState,
-    providers::{Provider, ProviderError, ProviderId, ProviderRegistry},
+    providers::{
+        Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
+        ProviderStreamEvent,
+    },
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
@@ -76,6 +83,39 @@ impl Provider for TestProvider {
             service_tier: None,
             extra: Default::default(),
         })
+    }
+
+    async fn chat_completion_stream(
+        &self,
+        request: &ChatCompletionRequest,
+    ) -> Result<ProviderEventStream, ProviderError> {
+        let chunk = ChatCompletionChunk {
+            id: "chatcmpl-test".to_owned(),
+            object: "chat.completion.chunk".to_owned(),
+            created: 1_789_156_800,
+            model: request.model.clone(),
+            choices: vec![ChatCompletionChunkChoice {
+                index: 0,
+                delta: json!({"content": "hello"}),
+                finish_reason: None,
+                logprobs: None,
+                extra: Default::default(),
+            }],
+            usage: None,
+            system_fingerprint: None,
+            service_tier: None,
+            extra: Default::default(),
+        };
+        Ok(stream::iter([
+            Ok(ProviderStreamEvent::Delta(chunk)),
+            Ok(ProviderStreamEvent::Usage(json!({
+                "prompt_tokens": 5,
+                "completion_tokens": 1,
+                "total_tokens": 6
+            }))),
+            Ok(ProviderStreamEvent::Done),
+        ])
+        .boxed())
     }
 }
 
@@ -148,6 +188,33 @@ async fn returns_provider_response() {
     assert_eq!(body["object"], "chat.completion");
     assert_eq!(body["model"], "gpt-4o-mini");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
+}
+
+#[tokio::test]
+async fn returns_provider_stream_as_sse() {
+    let (state, _usage_tracked) = test_app_state();
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "gpt-4o-mini",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("\"object\":\"chat.completion.chunk\""));
+    assert!(body.contains("\"content\":\"hello\""));
+    assert!(body.ends_with("data: [DONE]\n\n"));
 }
 
 /// Verifies that routing to a provider with no adapter reports a gateway failure, not a

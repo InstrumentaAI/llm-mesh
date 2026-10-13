@@ -5,5 +5,7 @@ mod registry;
 
 pub use error::{ProviderError, ProviderErrorKind};
 pub use openai::default_provider_registry;
-pub use provider::{Provider, ProviderId, UnknownProvider};
+pub use provider::{
+    Provider, ProviderEventStream, ProviderId, ProviderStreamEvent, UnknownProvider,
+};
 pub use registry::ProviderRegistry;

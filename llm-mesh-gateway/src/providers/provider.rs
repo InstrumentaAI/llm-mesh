@@ -1,10 +1,23 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use futures_util::stream::BoxStream;
+use serde_json::Value;
 use thiserror::Error;
 
 use super::ProviderError;
-use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
+use crate::api::v1::models::{ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse};
+
+/// A provider-independent event emitted while a chat completion is streaming.
+#[derive(Debug)]
+pub enum ProviderStreamEvent {
+    Delta(ChatCompletionChunk),
+    Usage(Value),
+    Done,
+}
+
+/// A lazily consumed stream of normalized provider events.
+pub type ProviderEventStream = BoxStream<'static, Result<ProviderStreamEvent, ProviderError>>;
 
 /// Identifies a provider the gateway can route to.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -89,4 +102,9 @@ pub trait Provider: Send + Sync {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionResponse, ProviderError>;
+
+    async fn chat_completion_stream(
+        &self,
+        request: &ChatCompletionRequest,
+    ) -> Result<ProviderEventStream, ProviderError>;
 }
