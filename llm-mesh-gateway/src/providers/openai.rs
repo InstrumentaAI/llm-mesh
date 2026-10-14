@@ -69,9 +69,12 @@ struct OpenAiStreamState {
 }
 
 enum DecodedSseFrame {
-    Data(String),
-    Ignored,
-    Incomplete,
+    /// A complete SSE event containing a usable `data` field.
+    CompleteData(String),
+    /// A complete SSE event that contains no usable `data` field.
+    IgnoredEvent,
+    /// Buffered bytes that do not contain a complete SSE event yet.
+    IncompleteData,
 }
 
 impl OpenAiProvider {
@@ -165,7 +168,7 @@ impl OpenAiProvider {
 
     fn decode_sse_frame(buffer: &mut Vec<u8>) -> Result<DecodedSseFrame, String> {
         let Some((frame_end, delimiter_length)) = Self::event_boundary(buffer) else {
-            return Ok(DecodedSseFrame::Incomplete);
+            return Ok(DecodedSseFrame::IncompleteData);
         };
 
         let frame = buffer[..frame_end].to_vec();
@@ -185,9 +188,9 @@ impl OpenAiProvider {
             .collect::<Vec<_>>();
 
         if data.is_empty() {
-            return Ok(DecodedSseFrame::Ignored);
+            return Ok(DecodedSseFrame::IgnoredEvent);
         }
-        Ok(DecodedSseFrame::Data(data.join("\n")))
+        Ok(DecodedSseFrame::CompleteData(data.join("\n")))
     }
 
     fn stream_error(message: impl Into<String>) -> ProviderError {
@@ -326,7 +329,7 @@ impl Provider for OpenAiProvider {
                 }
 
                 match Self::decode_sse_frame(&mut state.buffer) {
-                    Ok(DecodedSseFrame::Data(data)) => {
+                    Ok(DecodedSseFrame::CompleteData(data)) => {
                         let events = match Self::provider_events(&data) {
                             Ok(events) => events,
                             Err(error) => {
@@ -339,8 +342,8 @@ impl Provider for OpenAiProvider {
                             .any(|event| matches!(event, ProviderStreamEvent::Done));
                         state.parsed_events.extend(events);
                     }
-                    Ok(DecodedSseFrame::Ignored) => continue,
-                    Ok(DecodedSseFrame::Incomplete) => match state.response.chunk().await {
+                    Ok(DecodedSseFrame::IgnoredEvent) => continue,
+                    Ok(DecodedSseFrame::IncompleteData) => match state.response.chunk().await {
                         Ok(Some(bytes)) => state.buffer.extend_from_slice(&bytes),
                         Ok(None) if !state.buffer.is_empty() => {
                             state.buffer.extend_from_slice(b"\n\n");

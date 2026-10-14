@@ -135,11 +135,13 @@ fn decodes_an_sse_frame_only_after_the_delimiter_arrives() {
     let mut buffer = b"data: {\"value\":1}\r\n".to_vec();
     assert!(matches!(
         OpenAiProvider::decode_sse_frame(&mut buffer).unwrap(),
-        DecodedSseFrame::Incomplete
+        DecodedSseFrame::IncompleteData
     ));
 
     buffer.extend_from_slice(b"\r\n");
-    let DecodedSseFrame::Data(data) = OpenAiProvider::decode_sse_frame(&mut buffer).unwrap() else {
+    let DecodedSseFrame::CompleteData(data) =
+        OpenAiProvider::decode_sse_frame(&mut buffer).unwrap()
+    else {
         panic!("expected an SSE data frame");
     };
 
