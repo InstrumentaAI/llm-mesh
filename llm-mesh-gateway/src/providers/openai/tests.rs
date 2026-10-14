@@ -120,7 +120,7 @@ fn forces_usage_on_streaming_requests() {
     }))
     .unwrap();
 
-    let request = OpenAiProvider::streaming_request(&request);
+    let request = OpenAiProvider::prepare_streaming_request(&request);
 
     assert_eq!(request.stream, Some(true));
     assert_eq!(

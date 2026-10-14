@@ -78,6 +78,7 @@ enum DecodedSseFrame {
 }
 
 impl OpenAiProvider {
+    /** Creates an OpenAI provider with its HTTP client and runtime configuration. */
     pub fn new(configuration: OpenAiProviderConfiguration) -> Self {
         Self {
             client: Client::new(),
@@ -85,6 +86,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Maps an unsuccessful OpenAI HTTP status to the gateway's provider-error category. */
     fn error_kind(status: StatusCode) -> ProviderErrorKind {
         match status {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ProviderErrorKind::Authentication,
@@ -98,6 +100,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Extracts OpenAI's error message, falling back when the response has no usable message. */
     fn provider_message(body: &Value) -> String {
         body.pointer("/error/message")
             .and_then(Value::as_str)
@@ -105,6 +108,7 @@ impl OpenAiProvider {
             .to_owned()
     }
 
+    /** Builds the chat-completions endpoint for direct OpenAI or Azure-style deployments. */
     fn endpoint(&self) -> String {
         match &self.configuration.deployment_id {
             Some(deployment_id) => format!(
@@ -118,6 +122,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Builds the authenticated HTTP request shared by buffered and streaming completions. */
     fn request_builder(&self, request: &ChatCompletionRequest) -> RequestBuilder {
         let request_builder = self
             .client
@@ -131,6 +136,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Converts a Reqwest transport failure into the gateway's provider error. */
     fn request_error(&self, error: reqwest::Error) -> ProviderError {
         let kind = if error.is_timeout() {
             ProviderErrorKind::Timeout
@@ -140,7 +146,8 @@ impl OpenAiProvider {
         ProviderError::new(kind, self.id(), None, error.to_string())
     }
 
-    fn streaming_request(request: &ChatCompletionRequest) -> ChatCompletionRequest {
+    /** Clones a request and forces OpenAI streaming with final usage reporting enabled. */
+    fn prepare_streaming_request(request: &ChatCompletionRequest) -> ChatCompletionRequest {
         let mut request = request.clone();
         request.stream = Some(true);
 
@@ -153,6 +160,7 @@ impl OpenAiProvider {
         request
     }
 
+    /** Finds the earliest LF or CRLF blank line that terminates an SSE event. */
     fn event_boundary(buffer: &[u8]) -> Option<(usize, usize)> {
         let line_feed = buffer.windows(2).position(|window| window == b"\n\n");
         let carriage_return = buffer.windows(4).position(|window| window == b"\r\n\r\n");
@@ -166,6 +174,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Removes and decodes one complete SSE event from the raw response-byte buffer. */
     fn decode_sse_frame(buffer: &mut Vec<u8>) -> Result<DecodedSseFrame, String> {
         let Some((frame_end, delimiter_length)) = Self::event_boundary(buffer) else {
             return Ok(DecodedSseFrame::IncompleteData);
@@ -193,6 +202,7 @@ impl OpenAiProvider {
         Ok(DecodedSseFrame::CompleteData(data.join("\n")))
     }
 
+    /** Creates a normalized error for an invalid or incomplete successful OpenAI stream. */
     fn stream_error(message: impl Into<String>) -> ProviderError {
         ProviderError::new(
             ProviderErrorKind::Unknown,
@@ -202,6 +212,7 @@ impl OpenAiProvider {
         )
     }
 
+    /** Converts one complete OpenAI SSE data payload into normalized provider events. */
     fn provider_events(data: &str) -> Result<VecDeque<ProviderStreamEvent>, ProviderError> {
         let mut events = VecDeque::new();
         if data.trim() == "[DONE]" {
@@ -223,10 +234,12 @@ impl OpenAiProvider {
 
 #[async_trait]
 impl Provider for OpenAiProvider {
+    /** Returns the identifier used to register and route to this provider. */
     fn id(&self) -> ProviderId {
         ProviderId::OpenAi
     }
 
+    /** Sends a buffered chat completion and decodes the complete JSON response. */
     async fn chat_completion(
         &self,
         request: &ChatCompletionRequest,
@@ -271,6 +284,7 @@ impl Provider for OpenAiProvider {
         })
     }
 
+    /** Opens an OpenAI SSE response and exposes it as normalized provider events. */
     async fn chat_completion_stream(
         &self,
         request: &ChatCompletionRequest,
@@ -288,7 +302,7 @@ impl Provider for OpenAiProvider {
             .timeout
             .as_ref()
             .map_or(self.configuration.timeout, |timeout| timeout.duration());
-        let request = Self::streaming_request(request);
+        let request = Self::prepare_streaming_request(request);
         let response = tokio::time::timeout(timeout, self.request_builder(&request).send())
             .await
             .map_err(|_| {
