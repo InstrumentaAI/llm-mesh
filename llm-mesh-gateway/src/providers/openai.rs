@@ -54,10 +54,17 @@ pub struct OpenAiProvider {
     configuration: OpenAiProviderConfiguration,
 }
 
+/**
+State retained while converting an open OpenAI HTTP response into provider events.
+
+`buffer` holds raw response bytes until a complete SSE event delimiter is found. Parsed events
+are placed in `parsed_events` and returned one at a time. `finished` prevents any further reads
+after the provider sends `[DONE]` or the stream encounters an error.
+*/
 struct OpenAiStreamState {
     response: reqwest::Response,
     buffer: Vec<u8>,
-    pending: VecDeque<ProviderStreamEvent>,
+    parsed_events: VecDeque<ProviderStreamEvent>,
     finished: bool,
 }
 
@@ -305,13 +312,13 @@ impl Provider for OpenAiProvider {
         let state = OpenAiStreamState {
             response,
             buffer: Vec::new(),
-            pending: VecDeque::new(),
+            parsed_events: VecDeque::new(),
             finished: false,
         };
         let status_code = status.as_u16();
         let events = stream::unfold(state, move |mut state| async move {
             loop {
-                if let Some(event) = state.pending.pop_front() {
+                if let Some(event) = state.parsed_events.pop_front() {
                     return Some((Ok(event), state));
                 }
                 if state.finished {
@@ -330,7 +337,7 @@ impl Provider for OpenAiProvider {
                         state.finished = events
                             .iter()
                             .any(|event| matches!(event, ProviderStreamEvent::Done));
-                        state.pending.extend(events);
+                        state.parsed_events.extend(events);
                     }
                     Ok(DecodedSseFrame::Ignored) => continue,
                     Ok(DecodedSseFrame::Incomplete) => match state.response.chunk().await {
