@@ -9,7 +9,7 @@ use axum::{
     },
     routing::post,
 };
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 use serde_json::json;
 
 use crate::{
@@ -64,59 +64,27 @@ async fn create(
     Ok(Json(response).into_response())
 }
 
-struct StreamingResponseState {
-    provider: ProviderId,
-    provider_stream: ProviderEventStream,
-    finished: bool,
-}
-
 fn streaming_response(provider: ProviderId, provider_stream: ProviderEventStream) -> Response {
-    let state = StreamingResponseState {
-        provider,
-        provider_stream,
-        finished: false,
-    };
-    let client_stream = stream::unfold(state, |mut state| async move {
-        loop {
-            if state.finished {
+    let client_stream = provider_stream.filter_map(move |result| async move {
+        let event = match result {
+            Ok(ProviderStreamEvent::Delta(chunk)) => match serde_json::to_string(&chunk) {
+                Ok(chunk) => Event::default().data(chunk),
+                Err(error) => stream_error_event(ProviderError::new(
+                    ProviderErrorKind::Unknown,
+                    provider,
+                    None,
+                    format!("failed to encode stream chunk: {error}"),
+                )),
+            },
+            Ok(ProviderStreamEvent::Usage(usage)) => {
+                tracing::debug!(usage = %usage, "received provider stream usage");
                 return None;
             }
+            Ok(ProviderStreamEvent::Done) => Event::default().data("[DONE]"),
+            Err(error) => stream_error_event(error),
+        };
 
-            match state.provider_stream.next().await {
-                Some(Ok(ProviderStreamEvent::Delta(chunk))) => {
-                    let event = match serde_json::to_string(&chunk) {
-                        Ok(chunk) => Event::default().data(chunk),
-                        Err(error) => {
-                            state.finished = true;
-                            stream_error_event(ProviderError::new(
-                                ProviderErrorKind::Unknown,
-                                state.provider,
-                                None,
-                                format!("failed to encode stream chunk: {error}"),
-                            ))
-                        }
-                    };
-                    return Some((Ok::<Event, Infallible>(event), state));
-                }
-                Some(Ok(ProviderStreamEvent::Usage(usage))) => {
-                    tracing::debug!(usage = %usage, "received provider stream usage");
-                }
-                Some(Ok(ProviderStreamEvent::Done)) => {
-                    state.finished = true;
-                    return Some((
-                        Ok::<Event, Infallible>(Event::default().data("[DONE]")),
-                        state,
-                    ));
-                }
-                Some(Err(error)) => {
-                    state.finished = true;
-                    return Some((Ok::<Event, Infallible>(stream_error_event(error)), state));
-                }
-                None => {
-                    return None;
-                }
-            }
-        }
+        Some(Ok::<Event, Infallible>(event))
     });
 
     Sse::new(client_stream)

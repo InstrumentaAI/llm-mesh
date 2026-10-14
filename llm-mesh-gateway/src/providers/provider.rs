@@ -17,6 +17,8 @@ pub enum ProviderStreamEvent {
 }
 
 /// A lazily consumed stream of normalized provider events.
+///
+/// Provider adapters must end the stream after emitting [`ProviderStreamEvent::Done`] or an error.
 pub type ProviderEventStream = BoxStream<'static, Result<ProviderStreamEvent, ProviderError>>;
 
 /// Identifies a provider the gateway can route to.
