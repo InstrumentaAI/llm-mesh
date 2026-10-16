@@ -4,7 +4,10 @@ use axum::{
     routing::post,
 };
 
-use crate::{app_state::AppState, services::AuthenticatedClient};
+use crate::{
+    app_state::AppState,
+    services::{AuthenticatedClient, UsageError},
+};
 
 use super::models::{ChatCompletionApiError, ChatCompletionRequest, ChatCompletionResponse};
 
@@ -17,7 +20,7 @@ pub(super) fn router() -> Router<AppState> {
 ///
 async fn create(
     State(state): State<AppState>,
-    Extension(_client): Extension<AuthenticatedClient>,
+    Extension(client): Extension<AuthenticatedClient>,
     payload: Result<Json<ChatCompletionRequest>, JsonRejection>,
 ) -> Result<Json<ChatCompletionResponse>, ChatCompletionApiError> {
     let Json(request) =
@@ -36,11 +39,16 @@ async fn create(
                 routed.provider,
             ))?;
 
+    let quota = state.usage_service().validate_quota(client.id).await?;
     let response = provider.chat_completion(&routed.request).await?;
-    state
-        .usage_service()
-        .track_chat_completion(&routed.request, &response)
-        .await?;
+
+    if let Some(quota) = quota {
+        let total_tokens = response.total_tokens().ok_or(UsageError::MissingUsage)?;
+        state
+            .usage_service()
+            .update_quota(&quota, total_tokens)
+            .await?;
+    }
 
     Ok(Json(response))
 }

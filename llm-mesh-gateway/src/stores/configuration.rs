@@ -23,6 +23,16 @@ pub struct StoredModelCatalogRecord {
     pub provider_type: String,
 }
 
+/// Client token-quota policy retrieved from durable storage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredBudgetPolicyRecord {
+    pub id: Uuid,
+    pub client_id: Uuid,
+    pub limit_amount: i64,
+    pub period_hours: i32,
+    pub enabled: bool,
+}
+
 /// Backend-independent failures returned by durable configuration storage.
 #[derive(Debug, Error)]
 pub enum ConfigurationStoreError {
@@ -104,4 +114,8 @@ pub trait ConfigurationStore: Send + Sync {
     async fn load_model_catalog(
         &self,
     ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError>;
+
+    async fn load_budget_policies(
+        &self,
+    ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError>;
 }

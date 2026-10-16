@@ -22,8 +22,8 @@ use llm_mesh_gateway::{
         RawClientAuthenticationRecord, RawClientAuthenticationSnapshot,
     },
     stores::{
-        ConfigurationStore, ConfigurationStoreError, StoredClientAuthenticationRecord,
-        StoredModelCatalogRecord,
+        ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
+        StoredClientAuthenticationRecord, StoredModelCatalogRecord,
     },
 };
 use sha2::{Digest, Sha256};
@@ -81,6 +81,12 @@ impl ConfigurationStore for FakeConfigurationStore {
     async fn load_model_catalog(
         &self,
     ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn load_budget_policies(
+        &self,
+    ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError> {
         Ok(Vec::new())
     }
 }
