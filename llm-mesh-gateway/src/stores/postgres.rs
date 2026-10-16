@@ -49,8 +49,7 @@ const LOAD_BUDGET_POLICIES_QUERY: &str = r#"
         id,
         client_id,
         limit_amount,
-        period,
-        timezone,
+        period_hours,
         enabled
     FROM budget_policies
     ORDER BY client_id
@@ -186,25 +185,22 @@ impl ConfigurationStore for PostgresConfigurationStore {
     async fn load_budget_policies(
         &self,
     ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError> {
-        let rows = sqlx::query_as::<_, (Uuid, Uuid, i64, String, String, bool)>(
-            LOAD_BUDGET_POLICIES_QUERY,
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|error| Self::map_query_error(LOAD_BUDGET_POLICIES_OPERATION, error))?;
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, i64, i32, bool)>(LOAD_BUDGET_POLICIES_QUERY)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| Self::map_query_error(LOAD_BUDGET_POLICIES_OPERATION, error))?;
 
         Ok(rows
             .into_iter()
-            .map(|(id, client_id, limit_amount, period, timezone, enabled)| {
-                StoredBudgetPolicyRecord {
+            .map(
+                |(id, client_id, limit_amount, period_hours, enabled)| StoredBudgetPolicyRecord {
                     id,
                     client_id,
                     limit_amount,
-                    period,
-                    timezone,
+                    period_hours,
                     enabled,
-                }
-            })
+                },
+            )
             .collect())
     }
 }

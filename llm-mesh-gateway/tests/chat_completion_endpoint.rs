@@ -12,13 +12,14 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-        ModelRoutingPolicyService, ModelRoutingSnapshot, RouteTarget, UsageError, UsageService,
+        ModelRoutingPolicyService, ModelRoutingSnapshot, QuotaContext, RouteTarget, UsageError,
+        UsageService,
     },
 };
 use serde_json::json;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -26,17 +27,20 @@ use uuid::Uuid;
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 
 struct TestUsageService {
-    tracked: Arc<AtomicBool>,
+    tracked_tokens: Arc<AtomicU64>,
 }
 
 #[async_trait]
 impl UsageService for TestUsageService {
-    async fn track_chat_completion(
-        &self,
-        _request: &ChatCompletionRequest,
-        _response: &ChatCompletionResponse,
-    ) -> Result<(), UsageError> {
-        self.tracked.store(true, Ordering::SeqCst);
+    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+        Ok(Some(QuotaContext {
+            policy_id: "test-policy".to_owned(),
+            period_hours: 24,
+        }))
+    }
+
+    async fn update_quota(&self, _context: &QuotaContext, tokens: u64) -> Result<(), UsageError> {
+        self.tracked_tokens.store(tokens, Ordering::SeqCst);
         Ok(())
     }
 
@@ -79,15 +83,15 @@ impl Provider for TestProvider {
     }
 }
 
-fn test_app_state() -> (AppState, Arc<AtomicBool>) {
+fn test_app_state() -> (AppState, Arc<AtomicU64>) {
     app_state_with(Arc::new(ProviderRegistry::new([
         Arc::new(TestProvider) as Arc<dyn Provider>
     ])))
 }
 
 /// Builds the chat fixture over a caller-supplied registry.
-fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicBool>) {
-    let tracked = Arc::new(AtomicBool::new(false));
+fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>) {
+    let tracked_tokens = Arc::new(AtomicU64::new(0));
     let identities = ClientIdentitySnapshot::new([(
         ClientApiKeyHash::from_api_key(TEST_API_KEY),
         ClientAuthenticationRecord {
@@ -117,17 +121,17 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicBool
         Arc::new(ApiKeyAuthenticationService::new(identity_provider)),
         Arc::new(policy_service),
         Arc::new(TestUsageService {
-            tracked: Arc::clone(&tracked),
+            tracked_tokens: Arc::clone(&tracked_tokens),
         }),
         providers,
     );
 
-    (state, tracked)
+    (state, tracked_tokens)
 }
 
 #[tokio::test]
 async fn returns_provider_response() {
-    let (state, usage_tracked) = test_app_state();
+    let (state, tracked_tokens) = test_app_state();
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -142,7 +146,7 @@ async fn returns_provider_response() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(usage_tracked.load(Ordering::SeqCst));
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "chat.completion");

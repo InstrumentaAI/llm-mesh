@@ -9,15 +9,14 @@ use axum::{
     http::{HeaderMap, HeaderValue, Request, StatusCode, header::AUTHORIZATION},
 };
 use llm_mesh_gateway::{
-    api::v1::models::{ChatCompletionRequest, ChatCompletionResponse},
     app_state::AppState,
     providers::ProviderRegistry,
     routes::router,
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
-        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, UsageError,
-        UsageService, default_policy_service,
+        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, QuotaContext,
+        UsageError, UsageService, default_policy_service,
     },
 };
 use serde_json::Value;
@@ -31,11 +30,11 @@ struct TestUsageService;
 
 #[async_trait]
 impl UsageService for TestUsageService {
-    async fn track_chat_completion(
-        &self,
-        _request: &ChatCompletionRequest,
-        _response: &ChatCompletionResponse,
-    ) -> Result<(), UsageError> {
+    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+        Ok(None)
+    }
+
+    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
         Ok(())
     }
 

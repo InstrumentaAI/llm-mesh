@@ -9,8 +9,7 @@ pub struct BudgetPolicy {
     pub id: Uuid,
     pub client_id: Uuid,
     pub quota: u64,
-    pub period: String,
-    pub timezone: String,
+    pub period_hours: u32,
 }
 
 /// Complete validated set of active client token-quota policies.
@@ -25,8 +24,7 @@ pub struct RawBudgetPolicyRecord {
     pub id: Uuid,
     pub client_id: Uuid,
     pub limit_amount: i64,
-    pub period: String,
-    pub timezone: String,
+    pub period_hours: i32,
     pub enabled: bool,
 }
 
@@ -41,10 +39,8 @@ pub struct RawBudgetPolicySnapshot {
 pub enum BudgetPolicySnapshotError {
     #[error("budget policy '{policy_id}' has a non-positive token quota")]
     NonPositiveQuota { policy_id: Uuid },
-    #[error("budget policy '{policy_id}' has an empty period")]
-    EmptyPeriod { policy_id: Uuid },
-    #[error("budget policy '{policy_id}' has an empty timezone")]
-    EmptyTimezone { policy_id: Uuid },
+    #[error("budget policy '{policy_id}' has a non-positive period in hours")]
+    NonPositivePeriodHours { policy_id: Uuid },
     #[error("client '{client_id}' has more than one active budget policy")]
     DuplicateClient { client_id: Uuid },
 }

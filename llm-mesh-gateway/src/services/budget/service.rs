@@ -41,8 +41,7 @@ impl BudgetPolicySnapshotPublisher for BudgetPolicyService {
                 policy_id: policy.id.to_string(),
                 client_id: policy.client_id.to_string(),
                 quota: policy.quota,
-                period: policy.period,
-                timezone: policy.timezone,
+                period_hours: policy.period_hours,
             })
             .collect::<Vec<_>>();
 

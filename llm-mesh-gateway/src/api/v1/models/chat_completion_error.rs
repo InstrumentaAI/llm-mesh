@@ -76,6 +76,24 @@ impl ChatCompletionApiError {
                     code: None,
                 },
             ),
+            Self::Usage(error @ UsageError::QuotaExceeded { .. }) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                ErrorDetail {
+                    message: error.to_string(),
+                    kind: "rate_limit_error",
+                    param: None,
+                    code: Some("quota_exceeded".to_owned()),
+                },
+            ),
+            Self::Usage(error @ UsageError::Unavailable(_)) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorDetail {
+                    message: error.to_string(),
+                    kind: "usage_error",
+                    param: None,
+                    code: Some("usage_store_unavailable".to_owned()),
+                },
+            ),
             Self::Usage(error) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 ErrorDetail {

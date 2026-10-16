@@ -209,3 +209,10 @@ pub struct ChatCompletionResponse {
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
+
+impl ChatCompletionResponse {
+    /// Returns the provider-reported total input and output token usage.
+    pub fn total_tokens(&self) -> Option<u64> {
+        self.usage.as_ref()?.get("total_tokens")?.as_u64()
+    }
+}

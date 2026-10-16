@@ -29,8 +29,7 @@ pub struct StoredBudgetPolicyRecord {
     pub id: Uuid,
     pub client_id: Uuid,
     pub limit_amount: i64,
-    pub period: String,
-    pub timezone: String,
+    pub period_hours: i32,
     pub enabled: bool,
 }
 

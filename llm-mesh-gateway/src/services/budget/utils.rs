@@ -35,16 +35,13 @@ pub fn build_budget_policy_snapshot(
             });
         }
 
-        let period = record.period.trim().to_owned();
-        if period.is_empty() {
-            return Err(BudgetPolicySnapshotError::EmptyPeriod {
+        let Ok(period_hours) = u32::try_from(record.period_hours) else {
+            return Err(BudgetPolicySnapshotError::NonPositivePeriodHours {
                 policy_id: record.id,
             });
-        }
-
-        let timezone = record.timezone.trim().to_owned();
-        if timezone.is_empty() {
-            return Err(BudgetPolicySnapshotError::EmptyTimezone {
+        };
+        if period_hours == 0 {
+            return Err(BudgetPolicySnapshotError::NonPositivePeriodHours {
                 policy_id: record.id,
             });
         }
@@ -59,8 +56,7 @@ pub fn build_budget_policy_snapshot(
             id: record.id,
             client_id: record.client_id,
             quota,
-            period,
-            timezone,
+            period_hours,
         });
     }
 
