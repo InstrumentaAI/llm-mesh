@@ -4,7 +4,8 @@ use async_trait::async_trait;
 
 use super::*;
 use crate::stores::{
-    ConfigurationStoreError, StoredClientAuthenticationRecord, StoredModelCatalogRecord,
+    ConfigurationStoreError, StoredBudgetPolicyRecord, StoredClientAuthenticationRecord,
+    StoredModelCatalogRecord,
 };
 
 struct StaticConfigurationStore(Vec<StoredModelCatalogRecord>);
@@ -21,6 +22,12 @@ impl ConfigurationStore for StaticConfigurationStore {
         &self,
     ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
         Ok(self.0.clone())
+    }
+
+    async fn load_budget_policies(
+        &self,
+    ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
     }
 }
 

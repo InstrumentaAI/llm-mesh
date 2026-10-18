@@ -1,6 +1,7 @@
 #![allow(dead_code)] // Service implementations are wired when request middleware is introduced.
 
 mod authentication;
+mod budget;
 mod model_catalog;
 mod policy;
 mod routing;
@@ -13,6 +14,11 @@ pub use authentication::{
     ClientStatus, InMemoryClientIdentityProvider, RawClientAuthenticationRecord,
     RawClientAuthenticationSnapshot, build_client_identity_snapshot,
     default_authentication_service,
+};
+pub use budget::{
+    BudgetPolicy, BudgetPolicyPublicationError, BudgetPolicyService, BudgetPolicySnapshot,
+    BudgetPolicySnapshotError, BudgetPolicySnapshotPublisher, RawBudgetPolicyRecord,
+    RawBudgetPolicySnapshot, build_budget_policy_snapshot,
 };
 pub use model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
@@ -28,4 +34,4 @@ pub use routing::{
     ModelRoutingSnapshotError, ModelRoutingSnapshotPublisher, RawModelRoutingRecord,
     RawModelRoutingSnapshot, RouteTarget, build_model_routing_snapshot,
 };
-pub use usage::{UsageError, UsageService, default_usage_service};
+pub use usage::{QuotaContext, UsageError, UsageService, default_usage_service};

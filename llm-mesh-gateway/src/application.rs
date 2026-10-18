@@ -7,13 +7,14 @@ use tracing::{info, warn};
 use crate::{
     app_state::{AppState, ConfigurationSnapshotProviders},
     configuration::{
-        AuthenticationConfigurationLoader, ConfigurationLoader, ConfigurationManager,
-        ConfigurationManagerError, ModelCatalogConfigurationLoader,
+        AuthenticationConfigurationLoader, BudgetPolicyConfigurationLoader, ConfigurationLoader,
+        ConfigurationManager, ConfigurationManagerError, ModelCatalogConfigurationLoader,
     },
     routes::router,
+    services::BudgetPolicyService,
     stores::{
         ConfigurationStore, PostgresConfigurationStore, PostgresConfigurationStoreBuildError,
-        UsageStoreBuildError,
+        UsageStoreBuildError, default_usage_store,
     },
 };
 
@@ -62,7 +63,9 @@ impl GatewayApplication {
     */
     pub async fn from_defaults(address: SocketAddr) -> Result<Self, GatewayApplicationError> {
         let store: Arc<dyn ConfigurationStore> = Arc::new(PostgresConfigurationStore::from_env()?);
+        let usage_store = default_usage_store().await?;
         let snapshots = ConfigurationSnapshotProviders::default();
+        let budget_policy_service = Arc::new(BudgetPolicyService::new(Arc::clone(&usage_store)));
 
         // Routing currently contains aliases only. Until aliases have durable storage, an empty
         // snapshot is the complete valid routing configuration.
@@ -73,14 +76,25 @@ impl GatewayApplication {
                 Arc::clone(&store),
                 snapshots.client_identities(),
             ));
-        let model_catalog_loader: Arc<dyn ConfigurationLoader> = Arc::new(
-            ModelCatalogConfigurationLoader::from_store(store, snapshots.model_catalog()),
+        let model_catalog_loader: Arc<dyn ConfigurationLoader> =
+            Arc::new(ModelCatalogConfigurationLoader::from_store(
+                Arc::clone(&store),
+                snapshots.model_catalog(),
+            ));
+        let budget_policy_loader: Arc<dyn ConfigurationLoader> = Arc::new(
+            BudgetPolicyConfigurationLoader::from_store(store, budget_policy_service.clone()),
         );
         let configuration = ConfigurationManager::new(
-            vec![authentication_loader, model_catalog_loader],
+            vec![
+                authentication_loader,
+                model_catalog_loader,
+                budget_policy_loader,
+            ],
             CONFIGURATION_RELOAD_INTERVAL,
         )?;
-        let state = AppState::from_defaults_with_configuration(snapshots).await?;
+        let state =
+            AppState::from_defaults_with_configuration_and_usage_store(snapshots, usage_store)
+                .with_budget_policy_service(budget_policy_service);
         Ok(Self::new(state, configuration, address))
     }
 
