@@ -243,6 +243,8 @@ pub struct ChatCompletionChunkChoice {
     pub logprobs: Option<Value>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
 impl ChatCompletionResponse {
     /// Returns the provider-reported total input and output token usage.
     pub fn total_tokens(&self) -> Option<u64> {
