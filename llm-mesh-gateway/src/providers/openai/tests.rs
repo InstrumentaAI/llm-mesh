@@ -1,4 +1,18 @@
+use std::{
+    convert::Infallible,
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    Json, Router,
+    body::{Body, Bytes},
+    extract::State,
+    http::{Response, header::CONTENT_TYPE},
+    routing::post,
+};
+use futures_util::{StreamExt, stream};
 use serde_json::json;
+use tokio::net::TcpListener;
 
 use super::*;
 
@@ -95,4 +109,159 @@ fn builds_the_endpoint_for_each_deployment_style() {
         deployed.endpoint(),
         "https://example.test/v1/openai/deployments/gpt4o/chat/completions"
     );
+}
+
+#[test]
+fn forces_usage_on_streaming_requests() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "stream_options": {"include_usage": false, "custom": true}
+    }))
+    .unwrap();
+
+    let request = OpenAiProvider::prepare_streaming_request(&request);
+
+    assert_eq!(request.stream, Some(true));
+    assert_eq!(
+        request.stream_options.as_ref().unwrap()["include_usage"],
+        true
+    );
+    assert_eq!(request.stream_options.as_ref().unwrap()["custom"], true);
+}
+
+#[test]
+fn decodes_an_sse_frame_only_after_the_delimiter_arrives() {
+    let mut buffer = b"data: {\"value\":1}\r\n".to_vec();
+    assert!(matches!(
+        OpenAiProvider::decode_sse_frame(&mut buffer).unwrap(),
+        DecodedSseFrame::IncompleteData
+    ));
+
+    buffer.extend_from_slice(b"\r\n");
+    let DecodedSseFrame::CompleteData(data) =
+        OpenAiProvider::decode_sse_frame(&mut buffer).unwrap()
+    else {
+        panic!("expected an SSE data frame");
+    };
+
+    assert_eq!(data, "{\"value\":1}");
+    assert!(buffer.is_empty());
+}
+
+#[test]
+fn turns_a_usage_chunk_into_delta_and_usage_events() {
+    let data = json!({
+        "id": "chatcmpl-test",
+        "object": "chat.completion.chunk",
+        "created": 1_789_156_800_u64,
+        "model": "gpt-4o-mini",
+        "choices": [],
+        "usage": {
+            "prompt_tokens": 5,
+            "completion_tokens": 1,
+            "total_tokens": 6
+        }
+    })
+    .to_string();
+
+    let mut events = OpenAiProvider::provider_events(&data).unwrap();
+
+    assert!(matches!(
+        events.pop_front(),
+        Some(ProviderStreamEvent::Delta(_))
+    ));
+    let Some(ProviderStreamEvent::Usage(usage)) = events.pop_front() else {
+        panic!("expected a usage event");
+    };
+    assert_eq!(usage["total_tokens"], 6);
+    assert!(events.is_empty());
+}
+
+#[test]
+fn turns_done_marker_into_done_event() {
+    let mut events = OpenAiProvider::provider_events("[DONE]").unwrap();
+
+    assert!(matches!(
+        events.pop_front(),
+        Some(ProviderStreamEvent::Done)
+    ));
+    assert!(events.is_empty());
+}
+
+#[tokio::test]
+async fn streams_openai_chunks_and_forces_usage_in_the_upstream_request() {
+    let captured_request = Arc::new(Mutex::new(Value::Null));
+    let app = Router::new()
+        .route(
+            "/chat/completions",
+            post(
+                |State(captured): State<Arc<Mutex<Value>>>, Json(request): Json<Value>| async move {
+                    *captured.lock().unwrap() = request;
+                    let body = stream::iter([
+                        Ok::<Bytes, Infallible>(Bytes::from_static(
+                            br#"data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1789156800,"model":"gpt-4o-mini","cho"#,
+                        )),
+                        Ok::<Bytes, Infallible>(Bytes::from_static(
+                            br#"ices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1789156800,"model":"gpt-4o-mini","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}
+
+data: [DONE]
+
+"#,
+                        )),
+                    ]);
+                    Response::builder()
+                        .header(CONTENT_TYPE, "text/event-stream")
+                        .body(Body::from_stream(body))
+                        .unwrap()
+                },
+            ),
+        )
+        .with_state(Arc::clone(&captured_request));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "stream": true,
+        "stream_options": {"include_usage": false}
+    }))
+    .unwrap();
+
+    let mut events = provider.chat_completion_stream(&request).await.unwrap();
+
+    let Some(Ok(ProviderStreamEvent::Delta(chunk))) = events.next().await else {
+        panic!("expected the content chunk");
+    };
+    assert_eq!(chunk.choices[0].delta["content"], "hello");
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(ProviderStreamEvent::Delta(_)))
+    ));
+    let Some(Ok(ProviderStreamEvent::Usage(usage))) = events.next().await else {
+        panic!("expected the usage event");
+    };
+    assert_eq!(usage["total_tokens"], 6);
+    assert!(matches!(
+        events.next().await,
+        Some(Ok(ProviderStreamEvent::Done))
+    ));
+    assert!(events.next().await.is_none());
+
+    let captured_request = captured_request.lock().unwrap();
+    assert_eq!(captured_request["stream"], true);
+    assert_eq!(captured_request["stream_options"]["include_usage"], true);
+    server.abort();
 }

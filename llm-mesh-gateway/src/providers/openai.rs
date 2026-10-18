@@ -1,11 +1,15 @@
-use std::{env, sync::Arc, time::Duration};
+use std::{collections::VecDeque, env, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use reqwest::{Client, StatusCode};
-use serde_json::Value;
+use futures_util::{StreamExt, stream};
+use reqwest::{Client, RequestBuilder, StatusCode};
+use serde_json::{Map, Value};
 
-use super::{Provider, ProviderError, ProviderErrorKind, ProviderId, ProviderRegistry};
-use crate::api::v1::models::{ChatCompletionRequest, ChatCompletionResponse};
+use super::{
+    Provider, ProviderError, ProviderErrorKind, ProviderEventStream, ProviderId, ProviderRegistry,
+    ProviderStreamEvent,
+};
+use crate::api::v1::models::{ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse};
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_OPENAI_TIMEOUT_SECONDS: u64 = 60;
@@ -50,7 +54,31 @@ pub struct OpenAiProvider {
     configuration: OpenAiProviderConfiguration,
 }
 
+/**
+State retained while converting an open OpenAI HTTP response into provider events.
+
+`buffer` holds raw response bytes until a complete SSE event delimiter is found. Parsed events
+are placed in `parsed_events` and returned one at a time. `finished` prevents any further reads
+after the provider sends `[DONE]` or the stream encounters an error.
+*/
+struct OpenAiStreamState {
+    response: reqwest::Response,
+    buffer: Vec<u8>,
+    parsed_events: VecDeque<ProviderStreamEvent>,
+    finished: bool,
+}
+
+enum DecodedSseFrame {
+    /// A complete SSE event containing a usable `data` field.
+    CompleteData(String),
+    /// A complete SSE event that contains no usable `data` field.
+    IgnoredEvent,
+    /// Buffered bytes that do not contain a complete SSE event yet.
+    IncompleteData,
+}
+
 impl OpenAiProvider {
+    /** Creates an OpenAI provider with its HTTP client and runtime configuration. */
     pub fn new(configuration: OpenAiProviderConfiguration) -> Self {
         Self {
             client: Client::new(),
@@ -58,6 +86,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Maps an unsuccessful OpenAI HTTP status to the gateway's provider-error category. */
     fn error_kind(status: StatusCode) -> ProviderErrorKind {
         match status {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ProviderErrorKind::Authentication,
@@ -71,6 +100,7 @@ impl OpenAiProvider {
         }
     }
 
+    /** Extracts OpenAI's error message, falling back when the response has no usable message. */
     fn provider_message(body: &Value) -> String {
         body.pointer("/error/message")
             .and_then(Value::as_str)
@@ -78,6 +108,7 @@ impl OpenAiProvider {
             .to_owned()
     }
 
+    /** Builds the chat-completions endpoint for direct OpenAI or Azure-style deployments. */
     fn endpoint(&self) -> String {
         match &self.configuration.deployment_id {
             Some(deployment_id) => format!(
@@ -90,14 +121,125 @@ impl OpenAiProvider {
             ),
         }
     }
+
+    /** Builds the authenticated HTTP request shared by buffered and streaming completions. */
+    fn request_builder(&self, request: &ChatCompletionRequest) -> RequestBuilder {
+        let request_builder = self
+            .client
+            .post(self.endpoint())
+            .bearer_auth(&self.configuration.api_key)
+            .json(request);
+
+        match &self.configuration.api_version {
+            Some(api_version) => request_builder.query(&[("api-version", api_version)]),
+            None => request_builder,
+        }
+    }
+
+    /** Converts a Reqwest transport failure into the gateway's provider error. */
+    fn request_error(&self, error: reqwest::Error) -> ProviderError {
+        let kind = if error.is_timeout() {
+            ProviderErrorKind::Timeout
+        } else {
+            ProviderErrorKind::ProviderUnavailable
+        };
+        ProviderError::new(kind, self.id(), None, error.to_string())
+    }
+
+    /** Clones a request and forces OpenAI streaming with final usage reporting enabled. */
+    fn prepare_streaming_request(request: &ChatCompletionRequest) -> ChatCompletionRequest {
+        let mut request = request.clone();
+        request.stream = Some(true);
+
+        let mut options = match request.stream_options.take() {
+            Some(Value::Object(options)) => options,
+            _ => Map::new(),
+        };
+        options.insert("include_usage".to_owned(), Value::Bool(true));
+        request.stream_options = Some(Value::Object(options));
+        request
+    }
+
+    /** Finds the earliest LF or CRLF blank line that terminates an SSE event. */
+    fn event_boundary(buffer: &[u8]) -> Option<(usize, usize)> {
+        let line_feed = buffer.windows(2).position(|window| window == b"\n\n");
+        let carriage_return = buffer.windows(4).position(|window| window == b"\r\n\r\n");
+
+        match (line_feed, carriage_return) {
+            (Some(left), Some(right)) if left <= right => Some((left, 2)),
+            (Some(_), Some(right)) => Some((right, 4)),
+            (Some(index), None) => Some((index, 2)),
+            (None, Some(index)) => Some((index, 4)),
+            (None, None) => None,
+        }
+    }
+
+    /** Removes and decodes one complete SSE event from the raw response-byte buffer. */
+    fn decode_sse_frame(buffer: &mut Vec<u8>) -> Result<DecodedSseFrame, String> {
+        let Some((frame_end, delimiter_length)) = Self::event_boundary(buffer) else {
+            return Ok(DecodedSseFrame::IncompleteData);
+        };
+
+        let frame = buffer[..frame_end].to_vec();
+        buffer.drain(..frame_end + delimiter_length);
+        let frame = std::str::from_utf8(&frame)
+            .map_err(|error| format!("OpenAI stream contained invalid UTF-8: {error}"))?;
+        let data = frame
+            .lines()
+            .filter_map(|line| {
+                let line = line.strip_suffix('\r').unwrap_or(line);
+                let (field, value) = line.split_once(':').unwrap_or((line, ""));
+                if field != "data" {
+                    return None;
+                }
+                Some(value.strip_prefix(' ').unwrap_or(value))
+            })
+            .collect::<Vec<_>>();
+
+        if data.is_empty() {
+            return Ok(DecodedSseFrame::IgnoredEvent);
+        }
+        Ok(DecodedSseFrame::CompleteData(data.join("\n")))
+    }
+
+    /** Creates a normalized error for an invalid or incomplete successful OpenAI stream. */
+    fn stream_error(message: impl Into<String>) -> ProviderError {
+        ProviderError::new(
+            ProviderErrorKind::Unknown,
+            ProviderId::OpenAi,
+            Some(StatusCode::OK.as_u16()),
+            message,
+        )
+    }
+
+    /** Converts one complete OpenAI SSE data payload into normalized provider events. */
+    fn provider_events(data: &str) -> Result<VecDeque<ProviderStreamEvent>, ProviderError> {
+        let mut events = VecDeque::new();
+        if data.trim() == "[DONE]" {
+            events.push_back(ProviderStreamEvent::Done);
+            return Ok(events);
+        }
+
+        let chunk = serde_json::from_str::<ChatCompletionChunk>(data).map_err(|error| {
+            Self::stream_error(format!("failed to decode OpenAI stream chunk: {error}"))
+        })?;
+        let usage = chunk.usage.clone().filter(|usage| !usage.is_null());
+        events.push_back(ProviderStreamEvent::Delta(chunk));
+        if let Some(usage) = usage {
+            events.push_back(ProviderStreamEvent::Usage(usage));
+        }
+        Ok(events)
+    }
 }
 
 #[async_trait]
 impl Provider for OpenAiProvider {
+    /** Returns the identifier used to register and route to this provider. */
     fn id(&self) -> ProviderId {
         ProviderId::OpenAi
     }
 
+    /** Sends a buffered chat completion and decodes the complete JSON response. */
     async fn chat_completion(
         &self,
         request: &ChatCompletionRequest,
@@ -114,23 +256,12 @@ impl Provider for OpenAiProvider {
             .timeout
             .as_ref()
             .map_or(self.configuration.timeout, |timeout| timeout.duration());
-        let mut request_builder = self
-            .client
-            .post(self.endpoint())
-            .bearer_auth(&self.configuration.api_key)
+        let response = self
+            .request_builder(request)
             .timeout(timeout)
-            .json(&request);
-        if let Some(api_version) = &self.configuration.api_version {
-            request_builder = request_builder.query(&[("api-version", api_version)]);
-        }
-        let response = request_builder.send().await.map_err(|error| {
-            let kind = if error.is_timeout() {
-                ProviderErrorKind::Timeout
-            } else {
-                ProviderErrorKind::ProviderUnavailable
-            };
-            ProviderError::new(kind, self.id(), None, error.to_string())
-        })?;
+            .send()
+            .await
+            .map_err(|error| self.request_error(error))?;
 
         let status = response.status();
         if !status.is_success() {
@@ -151,6 +282,123 @@ impl Provider for OpenAiProvider {
                 format!("failed to decode OpenAI response: {error}"),
             )
         })
+    }
+
+    /** Opens an OpenAI SSE response and exposes it as normalized provider events. */
+    async fn chat_completion_stream(
+        &self,
+        request: &ChatCompletionRequest,
+    ) -> Result<ProviderEventStream, ProviderError> {
+        if self.configuration.api_key.trim().is_empty() {
+            return Err(ProviderError::new(
+                ProviderErrorKind::Authentication,
+                self.id(),
+                None,
+                "OpenAI API key is not configured",
+            ));
+        }
+
+        let timeout = request
+            .timeout
+            .as_ref()
+            .map_or(self.configuration.timeout, |timeout| timeout.duration());
+        let request = Self::prepare_streaming_request(request);
+        let response = tokio::time::timeout(timeout, self.request_builder(&request).send())
+            .await
+            .map_err(|_| {
+                ProviderError::new(
+                    ProviderErrorKind::Timeout,
+                    self.id(),
+                    None,
+                    "timed out waiting for OpenAI response headers",
+                )
+            })?
+            .map_err(|error| self.request_error(error))?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.json::<Value>().await.unwrap_or(Value::Null);
+            return Err(ProviderError::new(
+                Self::error_kind(status),
+                self.id(),
+                Some(status.as_u16()),
+                Self::provider_message(&body),
+            ));
+        }
+
+        let state = OpenAiStreamState {
+            response,
+            buffer: Vec::new(),
+            parsed_events: VecDeque::new(),
+            finished: false,
+        };
+        let status_code = status.as_u16();
+        let events = stream::unfold(state, move |mut state| async move {
+            loop {
+                if let Some(event) = state.parsed_events.pop_front() {
+                    return Some((Ok(event), state));
+                }
+                if state.finished {
+                    return None;
+                }
+
+                match Self::decode_sse_frame(&mut state.buffer) {
+                    Ok(DecodedSseFrame::CompleteData(data)) => {
+                        let events = match Self::provider_events(&data) {
+                            Ok(events) => events,
+                            Err(error) => {
+                                state.finished = true;
+                                return Some((Err(error), state));
+                            }
+                        };
+                        state.finished = events
+                            .iter()
+                            .any(|event| matches!(event, ProviderStreamEvent::Done));
+                        state.parsed_events.extend(events);
+                    }
+                    Ok(DecodedSseFrame::IgnoredEvent) => continue,
+                    Ok(DecodedSseFrame::IncompleteData) => match state.response.chunk().await {
+                        Ok(Some(bytes)) => state.buffer.extend_from_slice(&bytes),
+                        Ok(None) if !state.buffer.is_empty() => {
+                            state.buffer.extend_from_slice(b"\n\n");
+                        }
+                        Ok(None) => {
+                            state.finished = true;
+                            return Some((
+                                Err(Self::stream_error(
+                                    "OpenAI stream ended before the [DONE] event",
+                                )),
+                                state,
+                            ));
+                        }
+                        Err(error) => {
+                            state.finished = true;
+                            let kind = if error.is_timeout() {
+                                ProviderErrorKind::Timeout
+                            } else {
+                                ProviderErrorKind::ProviderUnavailable
+                            };
+                            return Some((
+                                Err(ProviderError::new(
+                                    kind,
+                                    ProviderId::OpenAi,
+                                    Some(status_code),
+                                    error.to_string(),
+                                )),
+                                state,
+                            ));
+                        }
+                    },
+                    Err(message) => {
+                        state.finished = true;
+                        return Some((Err(Self::stream_error(message)), state));
+                    }
+                }
+            }
+        })
+        .boxed();
+
+        Ok(events)
     }
 }
 

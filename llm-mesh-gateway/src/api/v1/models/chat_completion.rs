@@ -78,8 +78,12 @@ impl ChatCompletionRequest {
         if self.messages.is_empty() {
             return Err("messages must contain at least one message".to_owned());
         }
-        if self.stream.unwrap_or(false) {
-            return Err("streaming is not supported yet".to_owned());
+        if self
+            .stream_options
+            .as_ref()
+            .is_some_and(|options| !options.is_object())
+        {
+            return Err("stream_options must be an object".to_owned());
         }
         if self.max_completion_tokens.is_some() && self.max_tokens.is_some() {
             return Err("max_completion_tokens and max_tokens cannot both be provided".to_owned());
@@ -206,6 +210,37 @@ pub struct ChatCompletionResponse {
     pub system_fingerprint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<String>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// One incremental OpenAI-compatible chat-completion response.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ChatCompletionChunk {
+    pub id: String,
+    pub object: String,
+    pub created: u64,
+    pub model: String,
+    pub choices: Vec<ChatCompletionChunkChoice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_fingerprint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<String>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// One choice update carried by a streaming chat-completion chunk.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ChatCompletionChunkChoice {
+    pub index: u32,
+    pub delta: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logprobs: Option<Value>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }

@@ -77,6 +77,35 @@ fn accepts_a_request_that_sends_an_empty_model_fallbacks_list() {
 }
 
 #[test]
+fn accepts_a_streaming_request() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "stream": true,
+        "stream_options": {"include_usage": false}
+    }))
+    .unwrap();
+
+    assert!(request.validate().is_ok());
+}
+
+#[test]
+fn rejects_non_object_stream_options() {
+    let request: ChatCompletionRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "hello"}],
+        "stream": true,
+        "stream_options": "include_usage"
+    }))
+    .unwrap();
+
+    assert_eq!(
+        request.validate().unwrap_err(),
+        "stream_options must be an object"
+    );
+}
+
+#[test]
 fn rejects_an_empty_model_fallbacks_entry() {
     let request: ChatCompletionRequest = serde_json::from_value(json!({
         "model": "gpt-4o-mini",
