@@ -77,17 +77,22 @@ cargo install sqlx-cli \
 
 ### Start the gateway
 
-Set the provider credential, the OpenAI chat-completions model to test, and a
-local caller credential:
+Generate a local caller credential once:
 
 ```sh
-export OPENAI_API_KEY='<provider-api-key>'
-export OPENAI_MODEL='<chat-completions-compatible-model>'
-export LLM_MESH_CLIENT_API_KEY="$(openssl rand -hex 32)"
+openssl rand -hex 32
 ```
 
-Keep the same terminal open so the generated client credential remains in the
-environment. Start the complete local environment:
+Create `.env` in the repository root using the generated value. This file is
+ignored by Git and is loaded automatically by the local scripts:
+
+```sh
+OPENAI_API_KEY='<provider-api-key>'
+OPENAI_MODEL='<chat-completions-compatible-model>'
+LLM_MESH_CLIENT_API_KEY='<generated-local-client-key>'
+```
+
+Start the complete local environment:
 
 ```sh
 ./gateway-up
@@ -98,7 +103,10 @@ client and model, creates the Kubernetes runtime Secret, and deploys the
 gateway to Minikube. Only the SHA-256 hash of `LLM_MESH_CLIENT_API_KEY` is stored
 in PostgreSQL.
 
-### Send one real request
+Each build is deployed with an image-ID-based tag so Minikube cannot reuse an
+older image with the same `dev` tag.
+
+### Send real requests
 
 Run the manual smoke test:
 
@@ -106,7 +114,8 @@ Run the manual smoke test:
 ./deployment/local/smoke-test.sh
 ```
 
-The smoke test sends one request to the configured provider and may incur cost.
+The smoke test sends one buffered and one streaming request to the configured
+provider and may incur cost.
 
 If the Minikube node IP is not reachable from the host, expose the service in a
 separate terminal:
