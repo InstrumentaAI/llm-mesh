@@ -2,6 +2,16 @@
 set -Eeuo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+local_environment_file="${repository_root}/.env"
+
+# Local testing only: reuse the same credentials across terminal sessions.
+if [ -f "$local_environment_file" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$local_environment_file"
+  set +a
+fi
+
 compose_file="${repository_root}/compose.yaml"
 chart_directory="${repository_root}/charts/llm-mesh-gateway"
 local_values="${chart_directory}/values-local.yaml"
@@ -77,6 +87,12 @@ docker build \
   --tag "$gateway_image" \
   "${repository_root}/llm-mesh-gateway"
 
+gateway_image_id="$(docker image inspect --format '{{.Id}}' "$gateway_image")"
+gateway_image_digest="${gateway_image_id#sha256:}"
+gateway_deployment_tag="${gateway_image_tag}-${gateway_image_digest:0:12}"
+gateway_deployment_image="${gateway_image_repository}:${gateway_deployment_tag}"
+docker image tag "$gateway_image" "$gateway_deployment_image"
+
 if ! minikube status --profile "$minikube_profile" >/dev/null 2>&1; then
   echo "Starting Minikube profile ${minikube_profile}"
   minikube start --profile "$minikube_profile" --driver docker
@@ -98,8 +114,10 @@ kubectl --context "$minikube_profile" create namespace "$kubernetes_namespace" \
   --dry-run=client \
   --output yaml | kubectl --context "$minikube_profile" apply --filename - >/dev/null
 
-echo "Loading ${gateway_image} into Minikube"
-minikube image load "$gateway_image" --profile "$minikube_profile"
+echo "Loading ${gateway_deployment_image} into Minikube"
+minikube image load "$gateway_deployment_image" \
+  --profile "$minikube_profile" \
+  --daemon=true
 
 echo "Installing gateway Helm release"
 helm --kube-context "$minikube_profile" upgrade --install "$helm_release" "$chart_directory" \
@@ -107,7 +125,7 @@ helm --kube-context "$minikube_profile" upgrade --install "$helm_release" "$char
   --create-namespace \
   --values "$local_values" \
   --set-string "image.repository=${gateway_image_repository}" \
-  --set-string "image.tag=${gateway_image_tag}" \
+  --set-string "image.tag=${gateway_deployment_tag}" \
   --set-string "runtimeSecret.name=${runtime_secret}" \
   --wait \
   --timeout 2m
@@ -123,4 +141,4 @@ kubectl --context "$minikube_profile" rollout status \
 
 echo "Gateway is ready"
 echo "Run a real request with:"
-echo "OPENAI_MODEL=${OPENAI_MODEL} LLM_MESH_CLIENT_API_KEY=<local-client-key> ./deployment/local/smoke-test.sh"
+echo "./deployment/local/smoke-test.sh"
