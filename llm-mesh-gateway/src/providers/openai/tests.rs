@@ -111,6 +111,23 @@ fn builds_the_endpoint_for_each_deployment_style() {
     );
 }
 
+/// Verifies that native Responses API calls use the dedicated endpoint.
+#[test]
+fn builds_the_responses_endpoint() {
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: "https://example.test/v1/".to_owned(),
+        api_version: None,
+        api_key: "key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+
+    assert_eq!(
+        provider.response_endpoint(),
+        "https://example.test/v1/responses"
+    );
+}
+
 #[test]
 fn forces_usage_on_streaming_requests() {
     let request: ChatCompletionRequest = serde_json::from_value(json!({
@@ -263,5 +280,106 @@ data: [DONE]
     let captured_request = captured_request.lock().unwrap();
     assert_eq!(captured_request["stream"], true);
     assert_eq!(captured_request["stream_options"]["include_usage"], true);
+    server.abort();
+}
+
+/// Verifies that a buffered Responses API request is forwarded and decoded.
+#[tokio::test]
+async fn creates_a_buffered_openai_response() {
+    let captured_request = Arc::new(Mutex::new(Value::Null));
+    let app = Router::new()
+        .route(
+            "/responses",
+            post(
+                |State(captured): State<Arc<Mutex<Value>>>, Json(request): Json<Value>| async move {
+                    *captured.lock().unwrap() = request;
+                    Json(json!({
+                        "id": "resp_test",
+                        "object": "response",
+                        "created_at": 1_789_156_800_u64,
+                        "status": "completed",
+                        "model": "gpt-4o-mini",
+                        "output": [{
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "hello"}]
+                        }],
+                        "usage": {
+                            "input_tokens": 5,
+                            "output_tokens": 1,
+                            "total_tokens": 6
+                        }
+                    }))
+                },
+            ),
+        )
+        .with_state(Arc::clone(&captured_request));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+    let request: ResponseRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "input": "hello",
+        "timeout": 1,
+        "model_fallbacks": ["gpt-4o"]
+    }))
+    .unwrap();
+
+    let response = provider.create_response(&request).await.unwrap();
+
+    assert_eq!(response.id, "resp_test");
+    assert_eq!(response.total_tokens(), Some(6));
+    let captured_request = captured_request.lock().unwrap();
+    assert_eq!(captured_request["model"], "gpt-4o-mini");
+    assert_eq!(captured_request["input"], "hello");
+    assert!(captured_request.get("timeout").is_none());
+    assert!(captured_request.get("model_fallbacks").is_none());
+    server.abort();
+}
+
+/// Verifies that Responses API failures use the common provider error mapping.
+#[tokio::test]
+async fn maps_an_openai_response_failure() {
+    let app = Router::new().route(
+        "/responses",
+        post(|| async {
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"error": {"message": "rate limit reached"}})),
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+    let request: ResponseRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "input": "hello"
+    }))
+    .unwrap();
+
+    let error = provider.create_response(&request).await.unwrap_err();
+
+    assert_eq!(error.kind, ProviderErrorKind::RateLimit);
+    assert_eq!(error.status, Some(StatusCode::TOO_MANY_REQUESTS.as_u16()));
+    assert_eq!(error.message, "rate limit reached");
     server.abort();
 }

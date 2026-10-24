@@ -7,7 +7,7 @@ use futures_util::{StreamExt, stream};
 use llm_mesh_gateway::{
     api::v1::models::{
         ChatCompletionChunk, ChatCompletionChunkChoice, ChatCompletionRequest,
-        ChatCompletionResponse,
+        ChatCompletionResponse, ModelResponse, ResponseRequest,
     },
     app_state::AppState,
     providers::{
@@ -120,6 +120,13 @@ impl Provider for TestProvider {
             Ok(ProviderStreamEvent::Done),
         ])
         .boxed())
+    }
+
+    async fn create_response(
+        &self,
+        _request: &ResponseRequest,
+    ) -> Result<ModelResponse, ProviderError> {
+        unreachable!("chat-completion endpoint tests never create a response")
     }
 }
 

@@ -6,7 +6,10 @@ use serde_json::Value;
 use thiserror::Error;
 
 use super::ProviderError;
-use crate::api::v1::models::{ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse};
+use crate::api::v1::models::{
+    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, ModelResponse,
+    ResponseRequest,
+};
 
 /// A provider-independent event emitted while a chat completion is streaming.
 #[derive(Debug)]
@@ -109,4 +112,9 @@ pub trait Provider: Send + Sync {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<ProviderEventStream, ProviderError>;
+
+    async fn create_response(
+        &self,
+        request: &ResponseRequest,
+    ) -> Result<ModelResponse, ProviderError>;
 }
