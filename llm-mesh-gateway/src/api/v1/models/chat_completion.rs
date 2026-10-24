@@ -180,7 +180,7 @@ pub enum Timeout {
 }
 
 impl Timeout {
-    fn is_valid(&self) -> bool {
+    pub(super) fn is_valid(&self) -> bool {
         match self {
             Self::Integer(seconds) => *seconds > 0,
             Self::Float(seconds) => seconds.is_finite() && *seconds > 0.0,
