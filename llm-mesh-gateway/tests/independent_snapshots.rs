@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use llm_mesh_gateway::{
-    api::v1::models::ChatCompletionRequest,
     providers::ProviderId,
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
@@ -12,16 +11,7 @@ use llm_mesh_gateway::{
         RouteTarget,
     },
 };
-use serde_json::json;
 use uuid::Uuid;
-
-fn request(model: &str) -> ChatCompletionRequest {
-    serde_json::from_value(json!({
-        "model": model,
-        "messages": [{"role": "user", "content": "hello"}],
-    }))
-    .unwrap()
-}
 
 fn target(provider_model: &str) -> RouteTarget {
     RouteTarget {
@@ -58,10 +48,13 @@ async fn services_read_their_independent_snapshots() {
     headers.insert(AUTHORIZATION, "Bearer caller-key".parse().unwrap());
 
     let authenticated = authentication_service.authenticate(&headers).await.unwrap();
-    let routed = policy_service.route(request("openai-small")).await.unwrap();
+    let routed = policy_service
+        .route_model("openai-small", &[])
+        .await
+        .unwrap();
 
     assert_eq!(authenticated.name, "caller");
-    assert_eq!(routed.request.model, "gpt-4o-mini");
+    assert_eq!(routed.provider_model, "gpt-4o-mini");
 }
 
 #[tokio::test]
@@ -74,13 +67,19 @@ async fn replacing_routing_does_not_replace_the_model_catalog() {
     ));
     let policy_service = ModelRoutingPolicyService::new(routes.clone(), models);
 
-    let before = policy_service.route(request("openai-small")).await.unwrap();
+    let before = policy_service
+        .route_model("openai-small", &[])
+        .await
+        .unwrap();
     routes.replace(ModelRoutingSnapshot::new([(
         "openai-small".to_owned(),
         target("gpt-4o-mini"),
     )]));
-    let after = policy_service.route(request("openai-small")).await.unwrap();
+    let after = policy_service
+        .route_model("openai-small", &[])
+        .await
+        .unwrap();
 
-    assert_eq!(before.request.model, "openai-small");
-    assert_eq!(after.request.model, "gpt-4o-mini");
+    assert_eq!(before.provider_model, "openai-small");
+    assert_eq!(after.provider_model, "gpt-4o-mini");
 }

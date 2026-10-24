@@ -1,19 +1,12 @@
-use llm_mesh_gateway::api::v1::models::ChatCompletionRequest;
 use llm_mesh_gateway::providers::ProviderId;
 use llm_mesh_gateway::services::{
     InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
     ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
 };
-use serde_json::json;
 use std::sync::Arc;
 
-fn request(model: &str, model_fallbacks: Vec<&str>) -> ChatCompletionRequest {
-    serde_json::from_value(json!({
-        "model": model,
-        "messages": [{"role": "user", "content": "hello"}],
-        "model_fallbacks": model_fallbacks,
-    }))
-    .unwrap()
+fn fallbacks(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
 }
 
 fn target(provider_model: &str) -> RouteTarget {
@@ -41,30 +34,27 @@ fn policy_service(
 async fn resolves_a_configured_alias_to_its_target() {
     let policy = policy_service([("openai-small".to_owned(), target("gpt-4o-mini"))], []);
 
-    let routed = policy.route(request("openai-small", vec![])).await.unwrap();
+    let routed = policy.route_model("openai-small", &[]).await.unwrap();
 
     assert_eq!(routed.provider, ProviderId::OpenAi);
-    assert_eq!(routed.request.model, "gpt-4o-mini");
+    assert_eq!(routed.provider_model, "gpt-4o-mini");
 }
 
 #[tokio::test]
 async fn resolves_a_known_raw_model_from_the_catalog() {
     let policy = policy_service([], [("gpt-4o".to_owned(), target("gpt-4o"))]);
 
-    let routed = policy.route(request("gpt-4o", vec![])).await.unwrap();
+    let routed = policy.route_model("gpt-4o", &[]).await.unwrap();
 
     assert_eq!(routed.provider, ProviderId::OpenAi);
-    assert_eq!(routed.request.model, "gpt-4o");
+    assert_eq!(routed.provider_model, "gpt-4o");
 }
 
 #[tokio::test]
 async fn rejects_an_unknown_model() {
     let policy = policy_service([], []);
 
-    let error = policy
-        .route(request("made-up-model", vec![]))
-        .await
-        .unwrap_err();
+    let error = policy.route_model("made-up-model", &[]).await.unwrap_err();
 
     assert!(matches!(error, PolicyError::Rejected(message) if message.contains("made-up-model")));
 }
@@ -74,7 +64,7 @@ async fn rejects_an_unknown_model_in_fallbacks() {
     let policy = policy_service([], [("gpt-4o".to_owned(), target("gpt-4o"))]);
 
     let error = policy
-        .route(request("gpt-4o", vec!["made-up-model"]))
+        .route_model("gpt-4o", &fallbacks(&["made-up-model"]))
         .await
         .unwrap_err();
 
@@ -92,7 +82,7 @@ async fn resolves_model_fallbacks_in_order_without_executing_them() {
     );
 
     let routed = policy
-        .route(request("openai-small", vec!["gpt-4o", "claude-3-5-haiku"]))
+        .route_model("openai-small", &fallbacks(&["gpt-4o", "claude-3-5-haiku"]))
         .await
         .unwrap();
 

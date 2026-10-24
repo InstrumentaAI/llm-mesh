@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use llm_mesh_gateway::{
-    api::v1::models::ChatCompletionRequest,
     configuration::{
         ConfigurationLoader, ConfigurationSourceError, ModelCatalogConfigurationLoader,
         ModelCatalogSource, ModelRoutingConfigurationLoader, ModelRoutingSource,
@@ -14,7 +13,6 @@ use llm_mesh_gateway::{
         build_model_catalog_snapshot, build_model_routing_snapshot,
     },
 };
-use serde_json::json;
 
 struct StaticRoutingSource(RawModelRoutingSnapshot);
 
@@ -32,14 +30,6 @@ impl ModelCatalogSource for StaticModelCatalogSource {
     async fn load_catalog(&self) -> Result<RawModelCatalogSnapshot, ConfigurationSourceError> {
         Ok(self.0.clone())
     }
-}
-
-fn request(model: &str) -> ChatCompletionRequest {
-    serde_json::from_value(json!({
-        "model": model,
-        "messages": [{"role": "user", "content": "hello"}],
-    }))
-    .unwrap()
 }
 
 #[tokio::test]
@@ -71,10 +61,10 @@ async fn routing_and_model_loaders_publish_to_request_services() {
     routing_loader.load().await.unwrap();
     model_loader.load().await.unwrap();
 
-    let alias = policy.route(request("small")).await.unwrap();
-    let raw_model = policy.route(request("gpt-4o")).await.unwrap();
-    assert_eq!(alias.request.model, "gpt-4o-mini");
-    assert_eq!(raw_model.request.model, "gpt-4o");
+    let alias = policy.route_model("small", &[]).await.unwrap();
+    let raw_model = policy.route_model("gpt-4o", &[]).await.unwrap();
+    assert_eq!(alias.provider_model, "gpt-4o-mini");
+    assert_eq!(raw_model.provider_model, "gpt-4o");
 }
 
 #[test]

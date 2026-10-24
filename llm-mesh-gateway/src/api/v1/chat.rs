@@ -34,13 +34,17 @@ async fn create(
     Extension(client): Extension<AuthenticatedClient>,
     payload: Result<Json<ChatCompletionRequest>, JsonRejection>,
 ) -> Result<Response, ChatCompletionApiError> {
-    let Json(request) =
+    let Json(mut request) =
         payload.map_err(|error| ChatCompletionApiError::InvalidJson(error.to_string()))?;
     request
         .validate()
         .map_err(ChatCompletionApiError::InvalidRequest)?;
 
-    let routed = state.policy_service().route(request).await?;
+    let routed = state
+        .policy_service()
+        .route_model(&request.model, &request.model_fallbacks)
+        .await?;
+    request.model = routed.provider_model;
 
     // A routed provider with no adapter is a gateway misconfiguration, not a bad request.
     let provider =
@@ -50,13 +54,13 @@ async fn create(
                 routed.provider,
             ))?;
 
-    if routed.request.stream.unwrap_or(false) {
-        let provider_stream = provider.chat_completion_stream(&routed.request).await?;
+    if request.stream.unwrap_or(false) {
+        let provider_stream = provider.chat_completion_stream(&request).await?;
         return Ok(streaming_response(routed.provider, provider_stream));
     }
 
     let quota = state.usage_service().validate_quota(client.id).await?;
-    let response = provider.chat_completion(&routed.request).await?;
+    let response = provider.chat_completion(&request).await?;
 
     if let Some(quota) = quota {
         let total_tokens = response.total_tokens().ok_or(UsageError::MissingUsage)?;
