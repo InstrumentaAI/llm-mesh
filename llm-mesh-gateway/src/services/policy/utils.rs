@@ -1,7 +1,6 @@
 use async_trait::async_trait;
 
-use super::ds::{PolicyError, RoutedChatCompletionRequest};
-use crate::api::v1::models::ChatCompletionRequest;
+use super::ds::{PolicyError, RoutedModel};
 
 /**
 Defines how the gateway evaluates policies for a data-plane request.
@@ -13,8 +12,9 @@ decisions such as governance.
 */
 #[async_trait]
 pub trait PolicyService: Send + Sync {
-    async fn route(
+    async fn route_model(
         &self,
-        request: ChatCompletionRequest,
-    ) -> Result<RoutedChatCompletionRequest, PolicyError>;
+        model: &str,
+        model_fallbacks: &[String],
+    ) -> Result<RoutedModel, PolicyError>;
 }

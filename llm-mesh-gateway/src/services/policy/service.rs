@@ -2,9 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::ds::{ModelRoutingPolicyService, PolicyError, RoutedChatCompletionRequest};
+use super::ds::{ModelRoutingPolicyService, PolicyError, RoutedModel};
 use super::utils::PolicyService;
-use crate::api::v1::models::ChatCompletionRequest;
 use crate::services::model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
 };
@@ -47,32 +46,30 @@ impl ModelRoutingPolicyService {
 #[async_trait]
 impl PolicyService for ModelRoutingPolicyService {
     /**
-    Resolves the request's `model` and `model_fallbacks` to concrete provider targets.
+    Resolves `model` and `model_fallbacks` to concrete provider targets.
 
     Resolution only: on a primary-target failure, nothing here retries against
     `model_fallbacks` — the resolved list is attached to the routed request and returned
     unused. Actually retrying across it belongs to the gateway's retry/failover policy, a
     separate concern the model-routing-and-aliasing RFC assigns elsewhere.
     */
-    async fn route(
+    async fn route_model(
         &self,
-        mut request: ChatCompletionRequest,
-    ) -> Result<RoutedChatCompletionRequest, PolicyError> {
+        model: &str,
+        model_fallbacks: &[String],
+    ) -> Result<RoutedModel, PolicyError> {
         let routing = self.routing_provider.current_routes();
         let catalog = self.catalog_provider.current_models();
 
-        let primary = Self::resolve(&routing, &catalog, &request.model)?;
-        let model_fallbacks = request
-            .model_fallbacks
+        let primary = Self::resolve(&routing, &catalog, model)?;
+        let model_fallbacks = model_fallbacks
             .iter()
             .map(|name| Self::resolve(&routing, &catalog, name))
             .collect::<Result<Vec<_>, _>>()?;
 
-        request.model = primary.provider_model;
-
-        Ok(RoutedChatCompletionRequest {
+        Ok(RoutedModel {
             provider: primary.provider,
-            request,
+            provider_model: primary.provider_model,
             model_fallbacks,
         })
     }

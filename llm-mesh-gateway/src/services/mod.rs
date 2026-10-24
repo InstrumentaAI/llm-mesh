@@ -26,8 +26,7 @@ pub use model_catalog::{
     RawModelCatalogSnapshot, build_model_catalog_snapshot,
 };
 pub use policy::{
-    ModelRoutingPolicyService, PolicyError, PolicyService, RoutedChatCompletionRequest,
-    default_policy_service,
+    ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel, default_policy_service,
 };
 pub use routing::{
     InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot,
