@@ -106,6 +106,14 @@ in PostgreSQL.
 Each build is deployed with an image-ID-based tag so Minikube cannot reuse an
 older image with the same `dev` tag.
 
+If another PostgreSQL server already listens on port 5432, such as Postgres.app
+or a Homebrew service, migrations connect to it instead of the local container
+and fail with `role "llm_mesh" does not exist`. Set a free port in `.env`:
+
+```sh
+POSTGRES_PORT=5433
+```
+
 ### Send real requests
 
 Run the manual smoke test:
@@ -135,6 +143,18 @@ GATEWAY_URL='<displayed-url>' ./deployment/local/smoke-test.sh
 
 Set `OPENAI_BASE_URL` before running `./gateway-up` only when testing against a
 compatible custom endpoint.
+
+### Stop the environment
+
+```sh
+./gateway-down
+```
+
+This uninstalls the gateway Helm release, stops the Minikube profile, and
+removes the PostgreSQL and Redis containers. Redis Cluster state is discarded;
+PostgreSQL data is kept. Pass `--volumes` to also delete the PostgreSQL data
+volume, and `--delete-cluster` to delete the Minikube profile instead of
+stopping it.
 
 ## Development
 

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+local_environment_file="${repository_root}/.env"
+
+# Local testing only: use the same overrides as ./gateway-up.
+if [ -f "$local_environment_file" ]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$local_environment_file"
+  set +a
+fi
+
+compose_file="${repository_root}/compose.yaml"
+minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
+kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
+helm_release="${HELM_RELEASE:-llm-mesh-gateway}"
+
+usage() {
+  cat <<EOF
+Usage: ./gateway-down [--volumes] [--delete-cluster]
+
+Stops the local environment started by ./gateway-up:
+  - uninstalls the gateway Helm release
+  - stops the Minikube profile ${minikube_profile}
+  - removes the PostgreSQL and Redis containers; Redis Cluster state is discarded
+
+Options:
+  --volumes         also delete the PostgreSQL data volume
+  --delete-cluster  delete the Minikube profile instead of stopping it
+EOF
+}
+
+delete_volumes=false
+delete_cluster=false
+for argument in "$@"; do
+  case "$argument" in
+    --volumes) delete_volumes=true ;;
+    --delete-cluster) delete_cluster=true ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+# `minikube status` exits non-zero for a node that is up but degraded, such as
+# InsufficientStorage, so the host state is read instead of the exit status.
+minikube_host_state="$(minikube status --profile "$minikube_profile" \
+  --format '{{.Host}}' 2>/dev/null || true)"
+case "$minikube_host_state" in
+  "" | Stopped | *"not found"*) minikube_running=false ;;
+  *) minikube_running=true ;;
+esac
+
+if [ "$minikube_running" = true ]; then
+  if helm --kube-context "$minikube_profile" status "$helm_release" \
+    --namespace "$kubernetes_namespace" >/dev/null 2>&1; then
+    echo "Uninstalling gateway Helm release"
+    helm --kube-context "$minikube_profile" uninstall "$helm_release" \
+      --namespace "$kubernetes_namespace" \
+      --wait
+  fi
+fi
+
+if [ "$delete_cluster" = true ]; then
+  echo "Deleting Minikube profile ${minikube_profile}"
+  minikube delete --profile "$minikube_profile"
+elif [ "$minikube_running" = true ]; then
+  echo "Stopping Minikube profile ${minikube_profile}"
+  minikube stop --profile "$minikube_profile"
+fi
+
+if [ "$delete_volumes" = true ]; then
+  echo "Removing PostgreSQL and Redis containers and the PostgreSQL data volume"
+  docker compose --file "$compose_file" down --volumes --remove-orphans
+else
+  # Redis keeps cluster state in each container's anonymous /data volume. Removing the
+  # containers with those volumes lets the next ./gateway-up form a fresh cluster.
+  echo "Removing PostgreSQL and Redis containers"
+  docker compose --file "$compose_file" rm --stop --force --volumes \
+    redis-primary redis-replica
+  docker compose --file "$compose_file" down --remove-orphans
+fi
+
+echo "Local environment is down"
