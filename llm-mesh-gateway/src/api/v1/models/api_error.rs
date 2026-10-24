@@ -10,8 +10,8 @@ use crate::{
     services::{AuthenticationError, PolicyError, UsageError},
 };
 
-/// Errors surfaced by the V1 chat-completions endpoint.
-pub enum ChatCompletionApiError {
+/// Errors shared by the V1 generation endpoints.
+pub enum ApiError {
     InvalidJson(String),
     InvalidRequest(String),
     Authentication(AuthenticationError),
@@ -37,7 +37,8 @@ struct ErrorDetail {
     code: Option<String>,
 }
 
-impl ChatCompletionApiError {
+impl ApiError {
+    /// Converts a gateway failure into its HTTP status and OpenAI-compatible error body.
     fn response_parts(self) -> (StatusCode, ErrorDetail) {
         match self {
             Self::InvalidJson(message) | Self::InvalidRequest(message) => (
@@ -137,32 +138,37 @@ impl ChatCompletionApiError {
     }
 }
 
-impl IntoResponse for ChatCompletionApiError {
+impl IntoResponse for ApiError {
+    /// Serializes the error using the shared V1 error envelope.
     fn into_response(self) -> Response {
         let (status, error) = self.response_parts();
         (status, Json(ErrorResponse { error })).into_response()
     }
 }
 
-impl From<AuthenticationError> for ChatCompletionApiError {
+impl From<AuthenticationError> for ApiError {
+    /// Wraps an authentication failure for endpoint propagation.
     fn from(error: AuthenticationError) -> Self {
         Self::Authentication(error)
     }
 }
 
-impl From<PolicyError> for ChatCompletionApiError {
+impl From<PolicyError> for ApiError {
+    /// Wraps a policy failure for endpoint propagation.
     fn from(error: PolicyError) -> Self {
         Self::Policy(error)
     }
 }
 
-impl From<ProviderError> for ChatCompletionApiError {
+impl From<ProviderError> for ApiError {
+    /// Wraps a provider failure for endpoint propagation.
     fn from(error: ProviderError) -> Self {
         Self::Provider(error)
     }
 }
 
-impl From<UsageError> for ChatCompletionApiError {
+impl From<UsageError> for ApiError {
+    /// Wraps a usage failure for endpoint propagation.
     fn from(error: UsageError) -> Self {
         Self::Usage(error)
     }

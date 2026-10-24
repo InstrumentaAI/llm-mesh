@@ -427,10 +427,7 @@ impl Provider for OpenAiProvider {
     }
 
     /** Sends a buffered native OpenAI Responses API request and decodes its JSON result. */
-    async fn create_response(
-        &self,
-        request: &ResponseRequest,
-    ) -> Result<ModelResponse, ProviderError> {
+    async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError> {
         if self.configuration.api_key.trim().is_empty() {
             return Err(ProviderError::new(
                 ProviderErrorKind::Authentication,

@@ -36,10 +36,7 @@ impl Provider for TestProvider {
         unreachable!("registry tests never dispatch a request")
     }
 
-    async fn create_response(
-        &self,
-        _request: &ResponseRequest,
-    ) -> Result<ModelResponse, ProviderError> {
+    async fn response(&self, _request: &ResponseRequest) -> Result<ModelResponse, ProviderError> {
         unreachable!("registry tests never dispatch a request")
     }
 }

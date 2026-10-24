@@ -334,7 +334,7 @@ async fn creates_a_buffered_openai_response() {
     }))
     .unwrap();
 
-    let response = provider.create_response(&request).await.unwrap();
+    let response = provider.response(&request).await.unwrap();
 
     assert_eq!(response.id, "resp_test");
     assert_eq!(response.total_tokens(), Some(6));
@@ -376,7 +376,7 @@ async fn maps_an_openai_response_failure() {
     }))
     .unwrap();
 
-    let error = provider.create_response(&request).await.unwrap_err();
+    let error = provider.response(&request).await.unwrap_err();
 
     assert_eq!(error.kind, ProviderErrorKind::RateLimit);
     assert_eq!(error.status, Some(StatusCode::TOO_MANY_REQUESTS.as_u16()));

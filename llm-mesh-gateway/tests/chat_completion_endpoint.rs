@@ -122,11 +122,27 @@ impl Provider for TestProvider {
         .boxed())
     }
 
-    async fn create_response(
-        &self,
-        _request: &ResponseRequest,
-    ) -> Result<ModelResponse, ProviderError> {
-        unreachable!("chat-completion endpoint tests never create a response")
+    async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError> {
+        Ok(ModelResponse {
+            id: "resp-test".to_owned(),
+            object: "response".to_owned(),
+            created_at: 1_789_156_800,
+            status: "completed".to_owned(),
+            model: request.model.clone(),
+            output: vec![json!({
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "hello"}]
+            })],
+            error: None,
+            incomplete_details: None,
+            usage: Some(json!({
+                "input_tokens": 5,
+                "output_tokens": 1,
+                "total_tokens": 6
+            })),
+            extra: Default::default(),
+        })
     }
 }
 
@@ -199,6 +215,61 @@ async fn returns_provider_response() {
     assert_eq!(body["object"], "chat.completion");
     assert_eq!(body["model"], "gpt-4o-mini");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
+}
+
+#[tokio::test]
+async fn returns_buffered_model_response() {
+    let (state, tracked_tokens) = test_app_state();
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "gpt-4o-mini",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["object"], "response");
+    assert_eq!(body["model"], "gpt-4o-mini");
+    assert_eq!(body["output"][0]["content"][0]["text"], "hello");
+}
+
+#[tokio::test]
+async fn rejects_response_streaming_until_supported() {
+    let (state, tracked_tokens) = test_app_state();
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "gpt-4o-mini",
+                "input": "hello",
+                "stream": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(
+        body["error"]["message"],
+        "Responses API streaming is not supported yet"
+    );
 }
 
 #[tokio::test]

@@ -113,8 +113,5 @@ pub trait Provider: Send + Sync {
         request: &ChatCompletionRequest,
     ) -> Result<ProviderEventStream, ProviderError>;
 
-    async fn create_response(
-        &self,
-        request: &ResponseRequest,
-    ) -> Result<ModelResponse, ProviderError>;
+    async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError>;
 }
