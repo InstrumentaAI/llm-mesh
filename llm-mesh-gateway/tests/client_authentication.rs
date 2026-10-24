@@ -201,6 +201,7 @@ async fn protects_every_registered_v1_route() {
     )));
     let routes = [
         ("POST", "/v1/chat/completions"),
+        ("POST", "/v1/responses"),
         ("POST", "/v1/completions"),
         ("POST", "/v1/embeddings"),
         ("GET", "/v1/models"),

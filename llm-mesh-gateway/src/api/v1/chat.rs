@@ -20,7 +20,7 @@ use crate::{
     services::{AuthenticatedClient, UsageError},
 };
 
-use super::models::{ChatCompletionApiError, ChatCompletionRequest};
+use super::models::{ApiError, ChatCompletionRequest};
 
 /// Builds the V1 chat-completions route group.
 pub(super) fn router() -> Router<AppState> {
@@ -33,12 +33,9 @@ async fn create(
     State(state): State<AppState>,
     Extension(client): Extension<AuthenticatedClient>,
     payload: Result<Json<ChatCompletionRequest>, JsonRejection>,
-) -> Result<Response, ChatCompletionApiError> {
-    let Json(mut request) =
-        payload.map_err(|error| ChatCompletionApiError::InvalidJson(error.to_string()))?;
-    request
-        .validate()
-        .map_err(ChatCompletionApiError::InvalidRequest)?;
+) -> Result<Response, ApiError> {
+    let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
+    request.validate().map_err(ApiError::InvalidRequest)?;
 
     let routed = state
         .policy_service()
@@ -47,12 +44,9 @@ async fn create(
     request.model = routed.provider_model;
 
     // A routed provider with no adapter is a gateway misconfiguration, not a bad request.
-    let provider =
-        state
-            .provider(routed.provider)
-            .ok_or(ChatCompletionApiError::ProviderNotConfigured(
-                routed.provider,
-            ))?;
+    let provider = state
+        .provider(routed.provider)
+        .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
     if request.stream.unwrap_or(false) {
         let provider_stream = provider.chat_completion_stream(&request).await?;
