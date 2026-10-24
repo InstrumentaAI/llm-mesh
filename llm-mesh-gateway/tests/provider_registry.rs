@@ -6,7 +6,8 @@ use llm_mesh_gateway::{
         ChatCompletionRequest, ChatCompletionResponse, ModelResponse, ResponseRequest,
     },
     providers::{
-        Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry, UnknownProvider,
+        Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
+        ResponseEventStream, UnknownProvider,
     },
     services::{
         ModelRoutingSnapshotError, RawModelRoutingRecord, RawModelRoutingSnapshot,
@@ -37,6 +38,13 @@ impl Provider for TestProvider {
     }
 
     async fn response(&self, _request: &ResponseRequest) -> Result<ModelResponse, ProviderError> {
+        unreachable!("registry tests never dispatch a request")
+    }
+
+    async fn response_stream(
+        &self,
+        _request: &ResponseRequest,
+    ) -> Result<ResponseEventStream, ProviderError> {
         unreachable!("registry tests never dispatch a request")
     }
 }

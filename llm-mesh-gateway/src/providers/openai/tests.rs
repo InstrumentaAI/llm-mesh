@@ -148,6 +148,20 @@ fn forces_usage_on_streaming_requests() {
 }
 
 #[test]
+fn forces_native_responses_streaming() {
+    let request: ResponseRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "input": "hello",
+        "stream": false
+    }))
+    .unwrap();
+
+    let request = OpenAiProvider::prepare_response_streaming_request(&request);
+
+    assert_eq!(request.stream, Some(true));
+}
+
+#[test]
 fn decodes_an_sse_frame_only_after_the_delimiter_arrives() {
     let mut buffer = b"data: {\"value\":1}\r\n".to_vec();
     assert!(matches!(
@@ -344,6 +358,88 @@ async fn creates_a_buffered_openai_response() {
     assert!(captured_request.get("timeout").is_none());
     assert!(captured_request.get("model_fallbacks").is_none());
     server.abort();
+}
+
+/// Verifies that native Responses API events survive arbitrary HTTP chunk boundaries.
+#[tokio::test]
+async fn streams_native_openai_response_events() {
+    let captured_request = Arc::new(Mutex::new(Value::Null));
+    let app = Router::new()
+        .route(
+            "/responses",
+            post(
+                |State(captured): State<Arc<Mutex<Value>>>, Json(request): Json<Value>| async move {
+                    *captured.lock().unwrap() = request;
+                    let body = stream::iter([
+                        Ok::<Bytes, Infallible>(Bytes::from_static(
+                            br#"data: {"type":"response.created","sequence_number":0,"response":{"id":"resp-test","status":"in_progress"}}
+
+data: {"type":"response.output_text.del"#,
+                        )),
+                        Ok::<Bytes, Infallible>(Bytes::from_static(
+                            br#"ta","sequence_number":1,"delta":"hello"}
+
+data: {"type":"response.completed","sequence_number":2,"response":{"id":"resp-test","status":"completed","usage":{"input_tokens":5,"output_tokens":1,"total_tokens":6}}}
+
+"#,
+                        )),
+                    ]);
+                    Response::builder()
+                        .header(CONTENT_TYPE, "text/event-stream")
+                        .body(Body::from_stream(body))
+                        .unwrap()
+                },
+            ),
+        )
+        .with_state(Arc::clone(&captured_request));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+    let request: ResponseRequest = serde_json::from_value(json!({
+        "model": "gpt-4o-mini",
+        "input": "hello",
+        "stream": false,
+        "timeout": 1,
+        "model_fallbacks": ["gpt-4o"]
+    }))
+    .unwrap();
+
+    let mut events = provider.response_stream(&request).await.unwrap();
+
+    let created = events.next().await.unwrap().unwrap();
+    assert_eq!(created["type"], "response.created");
+    let delta = events.next().await.unwrap().unwrap();
+    assert_eq!(delta["type"], "response.output_text.delta");
+    assert_eq!(delta["delta"], "hello");
+    let completed = events.next().await.unwrap().unwrap();
+    assert_eq!(completed["type"], "response.completed");
+    assert_eq!(completed["response"]["usage"]["total_tokens"], 6);
+    assert!(events.next().await.is_none());
+
+    let captured_request = captured_request.lock().unwrap();
+    assert_eq!(captured_request["stream"], true);
+    assert!(captured_request.get("timeout").is_none());
+    assert!(captured_request.get("model_fallbacks").is_none());
+    server.abort();
+}
+
+#[test]
+fn rejects_a_response_stream_event_without_a_type() {
+    let error = OpenAiProvider::response_stream_event(r#"{"delta":"hello"}"#).unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "OpenAI Responses API stream event did not include a type"
+    );
 }
 
 /// Verifies that Responses API failures use the common provider error mapping.

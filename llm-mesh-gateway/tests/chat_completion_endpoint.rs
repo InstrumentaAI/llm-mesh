@@ -12,7 +12,7 @@ use llm_mesh_gateway::{
     app_state::AppState,
     providers::{
         Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
-        ProviderStreamEvent,
+        ProviderStreamEvent, ResponseEventStream,
     },
     routes::router,
     services::{
@@ -144,6 +144,46 @@ impl Provider for TestProvider {
             extra: Default::default(),
         })
     }
+
+    async fn response_stream(
+        &self,
+        request: &ResponseRequest,
+    ) -> Result<ResponseEventStream, ProviderError> {
+        Ok(stream::iter([
+            Ok(json!({
+                "type": "response.created",
+                "sequence_number": 0,
+                "response": {
+                    "id": "resp-test",
+                    "status": "in_progress",
+                    "model": request.model
+                }
+            })),
+            Ok(json!({
+                "type": "response.output_text.delta",
+                "sequence_number": 1,
+                "item_id": "msg-test",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "hello"
+            })),
+            Ok(json!({
+                "type": "response.completed",
+                "sequence_number": 2,
+                "response": {
+                    "id": "resp-test",
+                    "status": "completed",
+                    "model": request.model,
+                    "usage": {
+                        "input_tokens": 5,
+                        "output_tokens": 1,
+                        "total_tokens": 6
+                    }
+                }
+            })),
+        ])
+        .boxed())
+    }
 }
 
 fn test_app_state() -> (AppState, Arc<AtomicU64>) {
@@ -244,7 +284,7 @@ async fn returns_buffered_model_response() {
 }
 
 #[tokio::test]
-async fn rejects_response_streaming_until_supported() {
+async fn returns_native_response_stream_as_sse_and_tracks_usage() {
     let (state, tracked_tokens) = test_app_state();
     let request = Request::post("/v1/responses")
         .header("content-type", "application/json")
@@ -261,15 +301,16 @@ async fn rejects_response_streaming_until_supported() {
 
     let response = router(state).oneshot(request).await.unwrap();
 
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(body["error"]["type"], "invalid_request_error");
-    assert_eq!(
-        body["error"]["message"],
-        "Responses API streaming is not supported yet"
-    );
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("event: response.created"));
+    assert!(body.contains("event: response.output_text.delta"));
+    assert!(body.contains("\"delta\":\"hello\""));
+    assert!(body.contains("event: response.completed"));
+    assert!(!body.contains("[DONE]"));
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
 }
 
 #[tokio::test]
