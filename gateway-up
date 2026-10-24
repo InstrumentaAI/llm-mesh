@@ -98,6 +98,46 @@ if ! minikube status --profile "$minikube_profile" >/dev/null 2>&1; then
   minikube start --profile "$minikube_profile" --driver docker
 fi
 
+# Pods reach PostgreSQL and Redis through host.minikube.internal. Minikube adds that
+# record to CoreDNS only when it creates a profile, and a Kubernetes upgrade during a
+# later start can reset the Corefile without it, so restore the record when missing.
+coredns_corefile="$(kubectl --context "$minikube_profile" --namespace kube-system \
+  get configmap coredns --output 'jsonpath={.data.Corefile}')"
+if ! grep -q 'host\.minikube\.internal' <<<"$coredns_corefile"; then
+  echo "Restoring host.minikube.internal in CoreDNS"
+  minikube_host_ip="$(minikube ssh --profile "$minikube_profile" -- \
+    grep 'host.minikube.internal' /etc/hosts | tr -d '\r' | awk '{ print $1; exit }')"
+  if [ -z "$minikube_host_ip" ]; then
+    echo "Minikube node does not define host.minikube.internal in /etc/hosts" >&2
+    exit 1
+  fi
+
+  if ! patched_corefile="$(awk -v host_ip="$minikube_host_ip" '
+    /^[[:space:]]*forward \. / && !inserted {
+      match($0, /^[[:space:]]*/)
+      indent = substr($0, 1, RLENGTH)
+      print indent "hosts {"
+      print indent "   " host_ip " host.minikube.internal"
+      print indent "   fallthrough"
+      print indent "}"
+      inserted = 1
+    }
+    { print }
+    END { if (!inserted) exit 1 }
+  ' <<<"$coredns_corefile")"; then
+    echo "CoreDNS Corefile has no forward plugin to place the record before" >&2
+    exit 1
+  fi
+
+  kubectl --context "$minikube_profile" --namespace kube-system \
+    patch configmap coredns --type merge \
+    --patch "$(printf 'data:\n  Corefile: |\n%s\n' "$(sed 's/^/    /' <<<"$patched_corefile")")" >/dev/null
+  kubectl --context "$minikube_profile" --namespace kube-system \
+    rollout restart deployment/coredns >/dev/null
+  kubectl --context "$minikube_profile" --namespace kube-system \
+    rollout status deployment/coredns --timeout 2m
+fi
+
 echo "Creating local gateway runtime secret"
 kubectl --context "$minikube_profile" create namespace "$kubernetes_namespace" \
   --dry-run=client \
