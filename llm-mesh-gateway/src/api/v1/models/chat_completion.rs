@@ -1,10 +1,9 @@
-use std::{
-    collections::{HashMap, HashSet},
-    time::Duration,
-};
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use super::Timeout;
 
 /// V1 OpenAI-compatible chat-completion request.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -168,31 +167,6 @@ impl ChatCompletionRequest {
         }
 
         Ok(())
-    }
-}
-
-/// A request-specific timeout expressed in seconds.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum Timeout {
-    Integer(u64),
-    Float(f64),
-}
-
-impl Timeout {
-    fn is_valid(&self) -> bool {
-        match self {
-            Self::Integer(seconds) => *seconds > 0,
-            Self::Float(seconds) => seconds.is_finite() && *seconds > 0.0,
-        }
-    }
-
-    /// Converts the request value into an HTTP client timeout.
-    pub fn duration(&self) -> Duration {
-        match self {
-            Self::Integer(seconds) => Duration::from_secs(*seconds),
-            Self::Float(seconds) => Duration::from_secs_f64(*seconds),
-        }
     }
 }
 
