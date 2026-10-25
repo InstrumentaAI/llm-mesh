@@ -12,7 +12,7 @@ use llm_mesh_gateway::{
     app_state::AppState,
     providers::{
         Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
-        ProviderStreamEvent, ResponseEventStream,
+        ProviderStreamEvent, ResponseEventStream, ResponseStreamEvent,
     },
     routes::router,
     services::{
@@ -150,37 +150,46 @@ impl Provider for TestProvider {
         request: &ResponseRequest,
     ) -> Result<ResponseEventStream, ProviderError> {
         Ok(stream::iter([
-            Ok(json!({
-                "type": "response.created",
-                "sequence_number": 0,
-                "response": {
-                    "id": "resp-test",
-                    "status": "in_progress",
-                    "model": request.model
-                }
-            })),
-            Ok(json!({
-                "type": "response.output_text.delta",
-                "sequence_number": 1,
-                "item_id": "msg-test",
-                "output_index": 0,
-                "content_index": 0,
-                "delta": "hello"
-            })),
-            Ok(json!({
-                "type": "response.completed",
-                "sequence_number": 2,
-                "response": {
-                    "id": "resp-test",
-                    "status": "completed",
-                    "model": request.model,
-                    "usage": {
-                        "input_tokens": 5,
-                        "output_tokens": 1,
-                        "total_tokens": 6
+            Ok(ResponseStreamEvent {
+                event: json!({
+                    "type": "response.created",
+                    "sequence_number": 0,
+                    "response": {
+                        "id": "resp-test",
+                        "status": "in_progress",
+                        "model": request.model
                     }
-                }
-            })),
+                }),
+                total_tokens: None,
+            }),
+            Ok(ResponseStreamEvent {
+                event: json!({
+                    "type": "response.output_text.delta",
+                    "sequence_number": 1,
+                    "item_id": "msg-test",
+                    "output_index": 0,
+                    "content_index": 0,
+                    "delta": "hello"
+                }),
+                total_tokens: None,
+            }),
+            Ok(ResponseStreamEvent {
+                event: json!({
+                    "type": "response.completed",
+                    "sequence_number": 2,
+                    "response": {
+                        "id": "resp-test",
+                        "status": "completed",
+                        "model": request.model,
+                        "usage": {
+                            "input_tokens": 5,
+                            "output_tokens": 1,
+                            "total_tokens": 6
+                        }
+                    }
+                }),
+                total_tokens: Some(6),
+            }),
         ])
         .boxed())
     }

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{
     Provider, ProviderError, ProviderErrorKind, ProviderEventStream, ProviderId, ProviderRegistry,
-    ProviderStreamEvent, ResponseEventStream,
+    ProviderStreamEvent, ResponseEventStream, ResponseStreamEvent,
 };
 use crate::api::v1::models::{
     ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, ModelResponse,
@@ -276,7 +276,7 @@ impl OpenAiProvider {
     }
 
     /** Decodes one native Responses API SSE data payload while preserving its complete body. */
-    fn response_stream_event(data: &str) -> Result<Value, ProviderError> {
+    fn response_stream_event(data: &str) -> Result<ResponseStreamEvent, ProviderError> {
         let event = serde_json::from_str::<Value>(data).map_err(|error| {
             Self::stream_error(format!(
                 "failed to decode OpenAI Responses API stream event: {error}"
@@ -287,7 +287,14 @@ impl OpenAiProvider {
                 "OpenAI Responses API stream event did not include a type",
             ));
         }
-        Ok(event)
+        let total_tokens = event
+            .pointer("/response/usage/total_tokens")
+            .and_then(Value::as_u64);
+
+        Ok(ResponseStreamEvent {
+            event,
+            total_tokens,
+        })
     }
 
     /** Returns whether a native Responses API event ends the provider stream. */
@@ -581,7 +588,7 @@ impl Provider for OpenAiProvider {
                                 return Some((Err(error), state));
                             }
                         };
-                        state.finished = Self::is_terminal_response_event(&event);
+                        state.finished = Self::is_terminal_response_event(&event.event);
                         return Some((Ok(event), state));
                     }
                     Ok(DecodedSseFrame::IgnoredEvent) => continue,

@@ -24,11 +24,17 @@ pub enum ProviderStreamEvent {
 /// Provider adapters must end the stream after emitting [`ProviderStreamEvent::Done`] or an error.
 pub type ProviderEventStream = BoxStream<'static, Result<ProviderStreamEvent, ProviderError>>;
 
-/// A lazily consumed stream of native Responses API events.
-///
-/// Responses events remain JSON values because the upstream API has many event types and can add
-/// new ones without requiring the gateway to change its provider interface.
-pub type ResponseEventStream = BoxStream<'static, Result<Value, ProviderError>>;
+/// A provider-independent Responses API event with normalized usage metadata.
+#[derive(Debug)]
+pub struct ResponseStreamEvent {
+    /// The canonical Responses API event forwarded to the gateway client.
+    pub event: Value,
+    /// Provider-reported usage when this event carries the final token count.
+    pub total_tokens: Option<u64>,
+}
+
+/// A lazily consumed stream of normalized Responses API events.
+pub type ResponseEventStream = BoxStream<'static, Result<ResponseStreamEvent, ProviderError>>;
 
 /// Identifies a provider the gateway can route to.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

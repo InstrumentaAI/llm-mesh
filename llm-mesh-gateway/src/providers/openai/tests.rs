@@ -416,13 +416,16 @@ data: {"type":"response.completed","sequence_number":2,"response":{"id":"resp-te
     let mut events = provider.response_stream(&request).await.unwrap();
 
     let created = events.next().await.unwrap().unwrap();
-    assert_eq!(created["type"], "response.created");
+    assert_eq!(created.event["type"], "response.created");
+    assert_eq!(created.total_tokens, None);
     let delta = events.next().await.unwrap().unwrap();
-    assert_eq!(delta["type"], "response.output_text.delta");
-    assert_eq!(delta["delta"], "hello");
+    assert_eq!(delta.event["type"], "response.output_text.delta");
+    assert_eq!(delta.event["delta"], "hello");
+    assert_eq!(delta.total_tokens, None);
     let completed = events.next().await.unwrap().unwrap();
-    assert_eq!(completed["type"], "response.completed");
-    assert_eq!(completed["response"]["usage"]["total_tokens"], 6);
+    assert_eq!(completed.event["type"], "response.completed");
+    assert_eq!(completed.event["response"]["usage"]["total_tokens"], 6);
+    assert_eq!(completed.total_tokens, Some(6));
     assert!(events.next().await.is_none());
 
     let captured_request = captured_request.lock().unwrap();
