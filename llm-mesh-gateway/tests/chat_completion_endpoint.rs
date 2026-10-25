@@ -11,8 +11,8 @@ use llm_mesh_gateway::{
     },
     app_state::AppState,
     providers::{
-        Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
-        ProviderStreamEvent, ResponseEventStream, ResponseStreamEvent,
+        ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError, ProviderId,
+        ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
     },
     routes::router,
     services::{
@@ -92,7 +92,7 @@ impl Provider for TestProvider {
     async fn chat_completion_stream(
         &self,
         request: &ChatCompletionRequest,
-    ) -> Result<ProviderEventStream, ProviderError> {
+    ) -> Result<ChatCompletionEventStream, ProviderError> {
         let chunk = ChatCompletionChunk {
             id: "chatcmpl-test".to_owned(),
             object: "chat.completion.chunk".to_owned(),
@@ -111,13 +111,13 @@ impl Provider for TestProvider {
             extra: Default::default(),
         };
         Ok(stream::iter([
-            Ok(ProviderStreamEvent::Delta(chunk)),
-            Ok(ProviderStreamEvent::Usage(json!({
+            Ok(ChatCompletionStreamEvent::Delta(chunk)),
+            Ok(ChatCompletionStreamEvent::Usage(json!({
                 "prompt_tokens": 5,
                 "completion_tokens": 1,
                 "total_tokens": 6
             }))),
-            Ok(ProviderStreamEvent::Done),
+            Ok(ChatCompletionStreamEvent::Done),
         ])
         .boxed())
     }

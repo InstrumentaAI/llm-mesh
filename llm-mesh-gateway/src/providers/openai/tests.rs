@@ -200,9 +200,9 @@ fn turns_a_usage_chunk_into_delta_and_usage_events() {
 
     assert!(matches!(
         events.pop_front(),
-        Some(ProviderStreamEvent::Delta(_))
+        Some(ChatCompletionStreamEvent::Delta(_))
     ));
-    let Some(ProviderStreamEvent::Usage(usage)) = events.pop_front() else {
+    let Some(ChatCompletionStreamEvent::Usage(usage)) = events.pop_front() else {
         panic!("expected a usage event");
     };
     assert_eq!(usage["total_tokens"], 6);
@@ -215,7 +215,7 @@ fn turns_done_marker_into_done_event() {
 
     assert!(matches!(
         events.pop_front(),
-        Some(ProviderStreamEvent::Done)
+        Some(ChatCompletionStreamEvent::Done)
     ));
     assert!(events.is_empty());
 }
@@ -273,21 +273,21 @@ data: [DONE]
 
     let mut events = provider.chat_completion_stream(&request).await.unwrap();
 
-    let Some(Ok(ProviderStreamEvent::Delta(chunk))) = events.next().await else {
+    let Some(Ok(ChatCompletionStreamEvent::Delta(chunk))) = events.next().await else {
         panic!("expected the content chunk");
     };
     assert_eq!(chunk.choices[0].delta["content"], "hello");
     assert!(matches!(
         events.next().await,
-        Some(Ok(ProviderStreamEvent::Delta(_)))
+        Some(Ok(ChatCompletionStreamEvent::Delta(_)))
     ));
-    let Some(Ok(ProviderStreamEvent::Usage(usage))) = events.next().await else {
+    let Some(Ok(ChatCompletionStreamEvent::Usage(usage))) = events.next().await else {
         panic!("expected the usage event");
     };
     assert_eq!(usage["total_tokens"], 6);
     assert!(matches!(
         events.next().await,
-        Some(Ok(ProviderStreamEvent::Done))
+        Some(Ok(ChatCompletionStreamEvent::Done))
     ));
     assert!(events.next().await.is_none());
 

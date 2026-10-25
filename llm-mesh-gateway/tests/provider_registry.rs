@@ -6,7 +6,7 @@ use llm_mesh_gateway::{
         ChatCompletionRequest, ChatCompletionResponse, ModelResponse, ResponseRequest,
     },
     providers::{
-        Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
+        ChatCompletionEventStream, Provider, ProviderError, ProviderId, ProviderRegistry,
         ResponseEventStream, UnknownProvider,
     },
     services::{
@@ -33,7 +33,7 @@ impl Provider for TestProvider {
     async fn chat_completion_stream(
         &self,
         _request: &ChatCompletionRequest,
-    ) -> Result<ProviderEventStream, ProviderError> {
+    ) -> Result<ChatCompletionEventStream, ProviderError> {
         unreachable!("registry tests never dispatch a request")
     }
 

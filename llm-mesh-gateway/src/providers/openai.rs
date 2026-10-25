@@ -6,8 +6,8 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{Map, Value};
 
 use super::{
-    Provider, ProviderError, ProviderErrorKind, ProviderEventStream, ProviderId, ProviderRegistry,
-    ProviderStreamEvent, ResponseEventStream, ResponseStreamEvent,
+    ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError,
+    ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
 };
 use crate::api::v1::models::{
     ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, ModelResponse,
@@ -67,7 +67,7 @@ after the provider sends `[DONE]` or the stream encounters an error.
 struct OpenAiStreamState {
     response: reqwest::Response,
     buffer: Vec<u8>,
-    parsed_events: VecDeque<ProviderStreamEvent>,
+    parsed_events: VecDeque<ChatCompletionStreamEvent>,
     finished: bool,
 }
 
@@ -257,10 +257,10 @@ impl OpenAiProvider {
     }
 
     /** Converts one complete OpenAI SSE data payload into normalized provider events. */
-    fn provider_events(data: &str) -> Result<VecDeque<ProviderStreamEvent>, ProviderError> {
+    fn provider_events(data: &str) -> Result<VecDeque<ChatCompletionStreamEvent>, ProviderError> {
         let mut events = VecDeque::new();
         if data.trim() == "[DONE]" {
-            events.push_back(ProviderStreamEvent::Done);
+            events.push_back(ChatCompletionStreamEvent::Done);
             return Ok(events);
         }
 
@@ -268,9 +268,9 @@ impl OpenAiProvider {
             Self::stream_error(format!("failed to decode OpenAI stream chunk: {error}"))
         })?;
         let usage = chunk.usage.clone().filter(|usage| !usage.is_null());
-        events.push_back(ProviderStreamEvent::Delta(chunk));
+        events.push_back(ChatCompletionStreamEvent::Delta(chunk));
         if let Some(usage) = usage {
-            events.push_back(ProviderStreamEvent::Usage(usage));
+            events.push_back(ChatCompletionStreamEvent::Usage(usage));
         }
         Ok(events)
     }
@@ -368,7 +368,7 @@ impl Provider for OpenAiProvider {
     async fn chat_completion_stream(
         &self,
         request: &ChatCompletionRequest,
-    ) -> Result<ProviderEventStream, ProviderError> {
+    ) -> Result<ChatCompletionEventStream, ProviderError> {
         if self.configuration.api_key.trim().is_empty() {
             return Err(ProviderError::new(
                 ProviderErrorKind::Authentication,
@@ -433,7 +433,7 @@ impl Provider for OpenAiProvider {
                         };
                         state.finished = events
                             .iter()
-                            .any(|event| matches!(event, ProviderStreamEvent::Done));
+                            .any(|event| matches!(event, ChatCompletionStreamEvent::Done));
                         state.parsed_events.extend(events);
                     }
                     Ok(DecodedSseFrame::IgnoredEvent) => continue,
