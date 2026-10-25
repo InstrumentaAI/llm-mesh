@@ -13,7 +13,7 @@ use crate::api::v1::models::{
 
 /// A provider-independent event emitted while a chat completion is streaming.
 #[derive(Debug)]
-pub enum ProviderStreamEvent {
+pub enum ChatCompletionStreamEvent {
     Delta(ChatCompletionChunk),
     Usage(Value),
     Done,
@@ -21,8 +21,22 @@ pub enum ProviderStreamEvent {
 
 /// A lazily consumed stream of normalized provider events.
 ///
-/// Provider adapters must end the stream after emitting [`ProviderStreamEvent::Done`] or an error.
-pub type ProviderEventStream = BoxStream<'static, Result<ProviderStreamEvent, ProviderError>>;
+/// Provider adapters must end the stream after emitting [`ChatCompletionStreamEvent::Done`] or an
+/// error.
+pub type ChatCompletionEventStream =
+    BoxStream<'static, Result<ChatCompletionStreamEvent, ProviderError>>;
+
+/// A provider-independent Responses API event with normalized usage metadata.
+#[derive(Debug)]
+pub struct ResponseStreamEvent {
+    /// The canonical Responses API event forwarded to the gateway client.
+    pub event: Value,
+    /// Provider-reported usage when this event carries the final token count.
+    pub total_tokens: Option<u64>,
+}
+
+/// A lazily consumed stream of normalized Responses API events.
+pub type ResponseEventStream = BoxStream<'static, Result<ResponseStreamEvent, ProviderError>>;
 
 /// Identifies a provider the gateway can route to.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -111,7 +125,12 @@ pub trait Provider: Send + Sync {
     async fn chat_completion_stream(
         &self,
         request: &ChatCompletionRequest,
-    ) -> Result<ProviderEventStream, ProviderError>;
+    ) -> Result<ChatCompletionEventStream, ProviderError>;
 
     async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError>;
+
+    async fn response_stream(
+        &self,
+        request: &ResponseRequest,
+    ) -> Result<ResponseEventStream, ProviderError>;
 }

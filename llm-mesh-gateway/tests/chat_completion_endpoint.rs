@@ -11,8 +11,8 @@ use llm_mesh_gateway::{
     },
     app_state::AppState,
     providers::{
-        Provider, ProviderError, ProviderEventStream, ProviderId, ProviderRegistry,
-        ProviderStreamEvent,
+        ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError, ProviderId,
+        ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
     },
     routes::router,
     services::{
@@ -92,7 +92,7 @@ impl Provider for TestProvider {
     async fn chat_completion_stream(
         &self,
         request: &ChatCompletionRequest,
-    ) -> Result<ProviderEventStream, ProviderError> {
+    ) -> Result<ChatCompletionEventStream, ProviderError> {
         let chunk = ChatCompletionChunk {
             id: "chatcmpl-test".to_owned(),
             object: "chat.completion.chunk".to_owned(),
@@ -111,13 +111,13 @@ impl Provider for TestProvider {
             extra: Default::default(),
         };
         Ok(stream::iter([
-            Ok(ProviderStreamEvent::Delta(chunk)),
-            Ok(ProviderStreamEvent::Usage(json!({
+            Ok(ChatCompletionStreamEvent::Delta(chunk)),
+            Ok(ChatCompletionStreamEvent::Usage(json!({
                 "prompt_tokens": 5,
                 "completion_tokens": 1,
                 "total_tokens": 6
             }))),
-            Ok(ProviderStreamEvent::Done),
+            Ok(ChatCompletionStreamEvent::Done),
         ])
         .boxed())
     }
@@ -143,6 +143,55 @@ impl Provider for TestProvider {
             })),
             extra: Default::default(),
         })
+    }
+
+    async fn response_stream(
+        &self,
+        request: &ResponseRequest,
+    ) -> Result<ResponseEventStream, ProviderError> {
+        Ok(stream::iter([
+            Ok(ResponseStreamEvent {
+                event: json!({
+                    "type": "response.created",
+                    "sequence_number": 0,
+                    "response": {
+                        "id": "resp-test",
+                        "status": "in_progress",
+                        "model": request.model
+                    }
+                }),
+                total_tokens: None,
+            }),
+            Ok(ResponseStreamEvent {
+                event: json!({
+                    "type": "response.output_text.delta",
+                    "sequence_number": 1,
+                    "item_id": "msg-test",
+                    "output_index": 0,
+                    "content_index": 0,
+                    "delta": "hello"
+                }),
+                total_tokens: None,
+            }),
+            Ok(ResponseStreamEvent {
+                event: json!({
+                    "type": "response.completed",
+                    "sequence_number": 2,
+                    "response": {
+                        "id": "resp-test",
+                        "status": "completed",
+                        "model": request.model,
+                        "usage": {
+                            "input_tokens": 5,
+                            "output_tokens": 1,
+                            "total_tokens": 6
+                        }
+                    }
+                }),
+                total_tokens: Some(6),
+            }),
+        ])
+        .boxed())
     }
 }
 
@@ -244,7 +293,7 @@ async fn returns_buffered_model_response() {
 }
 
 #[tokio::test]
-async fn rejects_response_streaming_until_supported() {
+async fn returns_native_response_stream_as_sse_and_tracks_usage() {
     let (state, tracked_tokens) = test_app_state();
     let request = Request::post("/v1/responses")
         .header("content-type", "application/json")
@@ -261,15 +310,16 @@ async fn rejects_response_streaming_until_supported() {
 
     let response = router(state).oneshot(request).await.unwrap();
 
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(body["error"]["type"], "invalid_request_error");
-    assert_eq!(
-        body["error"]["message"],
-        "Responses API streaming is not supported yet"
-    );
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("event: response.created"));
+    assert!(body.contains("event: response.output_text.delta"));
+    assert!(body.contains("\"delta\":\"hello\""));
+    assert!(body.contains("event: response.completed"));
+    assert!(!body.contains("[DONE]"));
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
 }
 
 #[tokio::test]

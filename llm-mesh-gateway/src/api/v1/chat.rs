@@ -15,7 +15,8 @@ use serde_json::json;
 use crate::{
     app_state::AppState,
     providers::{
-        ProviderError, ProviderErrorKind, ProviderEventStream, ProviderId, ProviderStreamEvent,
+        ChatCompletionEventStream, ChatCompletionStreamEvent, ProviderError, ProviderErrorKind,
+        ProviderId,
     },
     services::{AuthenticatedClient, UsageError},
 };
@@ -67,10 +68,13 @@ async fn create(
     Ok(Json(response).into_response())
 }
 
-fn streaming_response(provider: ProviderId, provider_stream: ProviderEventStream) -> Response {
+fn streaming_response(
+    provider: ProviderId,
+    provider_stream: ChatCompletionEventStream,
+) -> Response {
     let client_stream = provider_stream.filter_map(move |result| async move {
         let event = match result {
-            Ok(ProviderStreamEvent::Delta(chunk)) => match serde_json::to_string(&chunk) {
+            Ok(ChatCompletionStreamEvent::Delta(chunk)) => match serde_json::to_string(&chunk) {
                 Ok(chunk) => Event::default().data(chunk),
                 Err(error) => stream_error_event(ProviderError::new(
                     ProviderErrorKind::Unknown,
@@ -79,11 +83,11 @@ fn streaming_response(provider: ProviderId, provider_stream: ProviderEventStream
                     format!("failed to encode stream chunk: {error}"),
                 )),
             },
-            Ok(ProviderStreamEvent::Usage(usage)) => {
+            Ok(ChatCompletionStreamEvent::Usage(usage)) => {
                 tracing::debug!(usage = %usage, "received provider stream usage");
                 return None;
             }
-            Ok(ProviderStreamEvent::Done) => Event::default().data("[DONE]"),
+            Ok(ChatCompletionStreamEvent::Done) => Event::default().data("[DONE]"),
             Err(error) => stream_error_event(error),
         };
 
