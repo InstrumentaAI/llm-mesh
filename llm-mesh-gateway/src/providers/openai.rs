@@ -10,8 +10,8 @@ use super::{
     ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
 };
 use crate::api::v1::models::{
-    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, ModelResponse,
-    ResponseRequest,
+    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, EmbeddingRequest,
+    EmbeddingResponse, ModelResponse, ResponseRequest,
 };
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -145,6 +145,20 @@ impl OpenAiProvider {
         )
     }
 
+    /** Builds the embeddings endpoint for direct OpenAI or Azure-style deployments. */
+    fn embedding_endpoint(&self) -> String {
+        match &self.configuration.deployment_id {
+            Some(deployment_id) => format!(
+                "{}/openai/deployments/{deployment_id}/embeddings",
+                self.configuration.base_url.trim_end_matches('/')
+            ),
+            None => format!(
+                "{}/embeddings",
+                self.configuration.base_url.trim_end_matches('/')
+            ),
+        }
+    }
+
     /** Builds the authenticated HTTP request shared by buffered and streaming completions. */
     fn request_builder(&self, request: &ChatCompletionRequest) -> RequestBuilder {
         let request_builder = self
@@ -164,6 +178,20 @@ impl OpenAiProvider {
         let request_builder = self
             .client
             .post(self.response_endpoint())
+            .bearer_auth(&self.configuration.api_key)
+            .json(request);
+
+        match &self.configuration.api_version {
+            Some(api_version) => request_builder.query(&[("api-version", api_version)]),
+            None => request_builder,
+        }
+    }
+
+    /** Builds an authenticated OpenAI embeddings request. */
+    fn embedding_request_builder(&self, request: &EmbeddingRequest) -> RequestBuilder {
+        let request_builder = self
+            .client
+            .post(self.embedding_endpoint())
             .bearer_auth(&self.configuration.api_key)
             .json(request);
 
@@ -504,6 +532,52 @@ impl Provider for OpenAiProvider {
         .boxed();
 
         Ok(events)
+    }
+
+    /** Sends a buffered embeddings request and decodes the complete JSON response. */
+    async fn embedding(
+        &self,
+        request: &EmbeddingRequest,
+    ) -> Result<EmbeddingResponse, ProviderError> {
+        if self.configuration.api_key.trim().is_empty() {
+            return Err(ProviderError::new(
+                ProviderErrorKind::Authentication,
+                self.id(),
+                None,
+                "OpenAI API key is not configured",
+            ));
+        }
+
+        let timeout = request
+            .timeout
+            .as_ref()
+            .map_or(self.configuration.timeout, |timeout| timeout.duration());
+        let response = self
+            .embedding_request_builder(request)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| self.request_error(error))?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.json::<Value>().await.unwrap_or(Value::Null);
+            return Err(ProviderError::new(
+                Self::error_kind(status),
+                self.id(),
+                Some(status.as_u16()),
+                Self::provider_message(&body),
+            ));
+        }
+
+        response.json().await.map_err(|error| {
+            ProviderError::new(
+                ProviderErrorKind::Unknown,
+                self.id(),
+                Some(status.as_u16()),
+                format!("failed to decode OpenAI embeddings response: {error}"),
+            )
+        })
     }
 
     /** Sends a buffered native OpenAI Responses API request and decodes its JSON result. */

@@ -7,8 +7,8 @@ use thiserror::Error;
 
 use super::ProviderError;
 use crate::api::v1::models::{
-    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, ModelResponse,
-    ResponseRequest,
+    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, EmbeddingRequest,
+    EmbeddingResponse, ModelResponse, ResponseRequest,
 };
 
 /// A provider-independent event emitted while a chat completion is streaming.
@@ -126,6 +126,11 @@ pub trait Provider: Send + Sync {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionEventStream, ProviderError>;
+
+    async fn embedding(
+        &self,
+        request: &EmbeddingRequest,
+    ) -> Result<EmbeddingResponse, ProviderError>;
 
     async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError>;
 

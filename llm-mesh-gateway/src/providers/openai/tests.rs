@@ -128,6 +128,33 @@ fn builds_the_responses_endpoint() {
     );
 }
 
+/// Verifies that embeddings use the correct direct and Azure-style endpoint paths.
+#[test]
+fn builds_the_embeddings_endpoint_for_each_deployment_style() {
+    let base = OpenAiProviderConfiguration {
+        base_url: "https://example.test/v1/".to_owned(),
+        api_version: None,
+        api_key: "key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    };
+
+    let direct = OpenAiProvider::new(base.clone());
+    assert_eq!(
+        direct.embedding_endpoint(),
+        "https://example.test/v1/embeddings"
+    );
+
+    let deployed = OpenAiProvider::new(OpenAiProviderConfiguration {
+        deployment_id: Some("text-embedding-3-small".to_owned()),
+        ..base
+    });
+    assert_eq!(
+        deployed.embedding_endpoint(),
+        "https://example.test/v1/openai/deployments/text-embedding-3-small/embeddings"
+    );
+}
+
 #[test]
 fn forces_usage_on_streaming_requests() {
     let request: ChatCompletionRequest = serde_json::from_value(json!({
@@ -360,6 +387,70 @@ async fn creates_a_buffered_openai_response() {
     server.abort();
 }
 
+/// Verifies that an embeddings request is forwarded and its vector and usage are decoded.
+#[tokio::test]
+async fn creates_openai_embeddings() {
+    let captured_request = Arc::new(Mutex::new(Value::Null));
+    let app = Router::new()
+        .route(
+            "/embeddings",
+            post(
+                |State(captured): State<Arc<Mutex<Value>>>, Json(request): Json<Value>| async move {
+                    *captured.lock().unwrap() = request;
+                    Json(json!({
+                        "object": "list",
+                        "data": [{
+                            "object": "embedding",
+                            "embedding": [0.1, -0.2, 0.3],
+                            "index": 0
+                        }],
+                        "model": "text-embedding-3-small",
+                        "usage": {
+                            "prompt_tokens": 3,
+                            "total_tokens": 3
+                        }
+                    }))
+                },
+            ),
+        )
+        .with_state(Arc::clone(&captured_request));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+    let request: EmbeddingRequest = serde_json::from_value(json!({
+        "model": "text-embedding-3-small",
+        "input": ["hello", "world"],
+        "dimensions": 3,
+        "encoding_format": "float",
+        "timeout": 1,
+        "model_fallbacks": ["text-embedding-3-large"]
+    }))
+    .unwrap();
+
+    let response = provider.embedding(&request).await.unwrap();
+
+    assert_eq!(response.object, "list");
+    assert_eq!(response.data.len(), 1);
+    assert_eq!(response.total_tokens(), 3);
+    let captured_request = captured_request.lock().unwrap();
+    assert_eq!(captured_request["model"], "text-embedding-3-small");
+    assert_eq!(captured_request["input"], json!(["hello", "world"]));
+    assert_eq!(captured_request["dimensions"], 3);
+    assert_eq!(captured_request["encoding_format"], "float");
+    assert!(captured_request.get("timeout").is_none());
+    assert!(captured_request.get("model_fallbacks").is_none());
+    server.abort();
+}
+
 /// Verifies that native Responses API events survive arbitrary HTTP chunk boundaries.
 #[tokio::test]
 async fn streams_native_openai_response_events() {
@@ -493,5 +584,43 @@ async fn maps_an_openai_response_failure() {
     assert_eq!(error.kind, ProviderErrorKind::RateLimit);
     assert_eq!(error.status, Some(StatusCode::TOO_MANY_REQUESTS.as_u16()));
     assert_eq!(error.message, "rate limit reached");
+    server.abort();
+}
+
+/// Verifies that embeddings failures use the common provider error mapping.
+#[tokio::test]
+async fn maps_an_openai_embeddings_failure() {
+    let app = Router::new().route(
+        "/embeddings",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": {"message": "invalid embedding input"}})),
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        deployment_id: None,
+        timeout: Duration::from_secs(1),
+    });
+    let request: EmbeddingRequest = serde_json::from_value(json!({
+        "model": "text-embedding-3-small",
+        "input": "hello"
+    }))
+    .unwrap();
+
+    let error = provider.embedding(&request).await.unwrap_err();
+
+    assert_eq!(error.kind, ProviderErrorKind::InvalidRequest);
+    assert_eq!(error.status, Some(StatusCode::BAD_REQUEST.as_u16()));
+    assert_eq!(error.message, "invalid embedding input");
     server.abort();
 }
