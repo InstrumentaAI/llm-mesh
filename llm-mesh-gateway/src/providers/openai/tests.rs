@@ -445,6 +445,19 @@ fn rejects_a_response_stream_event_without_a_type() {
     );
 }
 
+#[test]
+fn rejects_a_response_stream_event_with_invalid_usage() {
+    let error = OpenAiProvider::response_stream_event(
+        r#"{"type":"response.completed","response":{"usage":{"total_tokens":"six"}}}"#,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "OpenAI Responses API stream usage did not include a valid total_tokens value"
+    );
+}
+
 /// Verifies that Responses API failures use the common provider error mapping.
 #[tokio::test]
 async fn maps_an_openai_response_failure() {

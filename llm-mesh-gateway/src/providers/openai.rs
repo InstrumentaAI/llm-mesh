@@ -302,8 +302,19 @@ impl OpenAiProvider {
             ));
         }
         let total_tokens = event
-            .pointer("/response/usage/total_tokens")
-            .and_then(Value::as_u64);
+            .pointer("/response/usage")
+            .filter(|usage| !usage.is_null())
+            .map(|usage| {
+                usage
+                    .get("total_tokens")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| {
+                        Self::stream_error(
+                            "OpenAI Responses API stream usage did not include a valid total_tokens value",
+                        )
+                    })
+            })
+            .transpose()?;
 
         Ok(ResponseStreamEvent {
             event,
