@@ -267,10 +267,24 @@ impl OpenAiProvider {
         let chunk = serde_json::from_str::<ChatCompletionChunk>(data).map_err(|error| {
             Self::stream_error(format!("failed to decode OpenAI stream chunk: {error}"))
         })?;
-        let usage = chunk.usage.clone().filter(|usage| !usage.is_null());
-        events.push_back(ChatCompletionStreamEvent::Delta(chunk));
-        if let Some(usage) = usage {
-            events.push_back(ChatCompletionStreamEvent::Usage(usage));
+        let total_tokens = chunk
+            .usage
+            .as_ref()
+            .filter(|usage| !usage.is_null())
+            .map(|usage| {
+                usage
+                    .get("total_tokens")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| {
+                        Self::stream_error(
+                            "OpenAI stream usage did not include a valid total_tokens value",
+                        )
+                    })
+            })
+            .transpose()?;
+        events.push_back(ChatCompletionStreamEvent::Delta(Box::new(chunk)));
+        if let Some(total_tokens) = total_tokens {
+            events.push_back(ChatCompletionStreamEvent::Usage(total_tokens));
         }
         Ok(events)
     }
@@ -288,8 +302,19 @@ impl OpenAiProvider {
             ));
         }
         let total_tokens = event
-            .pointer("/response/usage/total_tokens")
-            .and_then(Value::as_u64);
+            .pointer("/response/usage")
+            .filter(|usage| !usage.is_null())
+            .map(|usage| {
+                usage
+                    .get("total_tokens")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| {
+                        Self::stream_error(
+                            "OpenAI Responses API stream usage did not include a valid total_tokens value",
+                        )
+                    })
+            })
+            .transpose()?;
 
         Ok(ResponseStreamEvent {
             event,

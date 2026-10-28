@@ -202,10 +202,10 @@ fn turns_a_usage_chunk_into_delta_and_usage_events() {
         events.pop_front(),
         Some(ChatCompletionStreamEvent::Delta(_))
     ));
-    let Some(ChatCompletionStreamEvent::Usage(usage)) = events.pop_front() else {
+    let Some(ChatCompletionStreamEvent::Usage(total_tokens)) = events.pop_front() else {
         panic!("expected a usage event");
     };
-    assert_eq!(usage["total_tokens"], 6);
+    assert_eq!(total_tokens, 6);
     assert!(events.is_empty());
 }
 
@@ -281,10 +281,10 @@ data: [DONE]
         events.next().await,
         Some(Ok(ChatCompletionStreamEvent::Delta(_)))
     ));
-    let Some(Ok(ChatCompletionStreamEvent::Usage(usage))) = events.next().await else {
+    let Some(Ok(ChatCompletionStreamEvent::Usage(total_tokens))) = events.next().await else {
         panic!("expected the usage event");
     };
-    assert_eq!(usage["total_tokens"], 6);
+    assert_eq!(total_tokens, 6);
     assert!(matches!(
         events.next().await,
         Some(Ok(ChatCompletionStreamEvent::Done))
@@ -442,6 +442,19 @@ fn rejects_a_response_stream_event_without_a_type() {
     assert_eq!(
         error.message,
         "OpenAI Responses API stream event did not include a type"
+    );
+}
+
+#[test]
+fn rejects_a_response_stream_event_with_invalid_usage() {
+    let error = OpenAiProvider::response_stream_event(
+        r#"{"type":"response.completed","response":{"usage":{"total_tokens":"six"}}}"#,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.message,
+        "OpenAI Responses API stream usage did not include a valid total_tokens value"
     );
 }
 

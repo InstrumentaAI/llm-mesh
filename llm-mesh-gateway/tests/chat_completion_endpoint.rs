@@ -105,18 +105,18 @@ impl Provider for TestProvider {
                 logprobs: None,
                 extra: Default::default(),
             }],
-            usage: None,
+            usage: Some(json!({
+                "prompt_tokens": 5,
+                "completion_tokens": 1,
+                "total_tokens": 6
+            })),
             system_fingerprint: None,
             service_tier: None,
             extra: Default::default(),
         };
         Ok(stream::iter([
-            Ok(ChatCompletionStreamEvent::Delta(chunk)),
-            Ok(ChatCompletionStreamEvent::Usage(json!({
-                "prompt_tokens": 5,
-                "completion_tokens": 1,
-                "total_tokens": 6
-            }))),
+            Ok(ChatCompletionStreamEvent::Delta(Box::new(chunk))),
+            Ok(ChatCompletionStreamEvent::Usage(6)),
             Ok(ChatCompletionStreamEvent::Done),
         ])
         .boxed())
@@ -323,8 +323,8 @@ async fn returns_native_response_stream_as_sse_and_tracks_usage() {
 }
 
 #[tokio::test]
-async fn returns_provider_stream_as_sse() {
-    let (state, _usage_tracked) = test_app_state();
+async fn returns_provider_stream_as_sse_and_tracks_usage() {
+    let (state, tracked_tokens) = test_app_state();
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -346,7 +346,9 @@ async fn returns_provider_stream_as_sse() {
     let body = String::from_utf8(body.to_vec()).unwrap();
     assert!(body.contains("\"object\":\"chat.completion.chunk\""));
     assert!(body.contains("\"content\":\"hello\""));
+    assert_eq!(body.matches("\"total_tokens\":6").count(), 1);
     assert!(body.ends_with("data: [DONE]\n\n"));
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
 }
 
 /// Verifies that routing to a provider with no adapter reports a gateway failure, not a
