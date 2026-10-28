@@ -202,10 +202,10 @@ fn turns_a_usage_chunk_into_delta_and_usage_events() {
         events.pop_front(),
         Some(ChatCompletionStreamEvent::Delta(_))
     ));
-    let Some(ChatCompletionStreamEvent::Usage(usage)) = events.pop_front() else {
+    let Some(ChatCompletionStreamEvent::Usage(total_tokens)) = events.pop_front() else {
         panic!("expected a usage event");
     };
-    assert_eq!(usage["total_tokens"], 6);
+    assert_eq!(total_tokens, 6);
     assert!(events.is_empty());
 }
 
@@ -281,10 +281,10 @@ data: [DONE]
         events.next().await,
         Some(Ok(ChatCompletionStreamEvent::Delta(_)))
     ));
-    let Some(Ok(ChatCompletionStreamEvent::Usage(usage))) = events.next().await else {
+    let Some(Ok(ChatCompletionStreamEvent::Usage(total_tokens))) = events.next().await else {
         panic!("expected the usage event");
     };
-    assert_eq!(usage["total_tokens"], 6);
+    assert_eq!(total_tokens, 6);
     assert!(matches!(
         events.next().await,
         Some(Ok(ChatCompletionStreamEvent::Done))

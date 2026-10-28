@@ -18,7 +18,7 @@ use crate::{
         ChatCompletionEventStream, ChatCompletionStreamEvent, ProviderError, ProviderErrorKind,
         ProviderId,
     },
-    services::{AuthenticatedClient, UsageError},
+    services::{AuthenticatedClient, QuotaContext, UsageError},
 };
 
 use super::models::{ApiError, ChatCompletionRequest};
@@ -49,12 +49,17 @@ async fn create(
         .provider(routed.provider)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
+    let quota = state.usage_service().validate_quota(client.id).await?;
     if request.stream.unwrap_or(false) {
         let provider_stream = provider.chat_completion_stream(&request).await?;
-        return Ok(streaming_response(routed.provider, provider_stream));
+        return Ok(streaming_response(
+            state,
+            routed.provider,
+            provider_stream,
+            quota,
+        ));
     }
 
-    let quota = state.usage_service().validate_quota(client.id).await?;
     let response = provider.chat_completion(&request).await?;
 
     if let Some(quota) = quota {
@@ -69,29 +74,44 @@ async fn create(
 }
 
 fn streaming_response(
+    state: AppState,
     provider: ProviderId,
     provider_stream: ChatCompletionEventStream,
+    quota: Option<QuotaContext>,
 ) -> Response {
-    let client_stream = provider_stream.filter_map(move |result| async move {
-        let event = match result {
-            Ok(ChatCompletionStreamEvent::Delta(chunk)) => match serde_json::to_string(&chunk) {
-                Ok(chunk) => Event::default().data(chunk),
-                Err(error) => stream_error_event(ProviderError::new(
-                    ProviderErrorKind::Unknown,
-                    provider,
-                    None,
-                    format!("failed to encode stream chunk: {error}"),
-                )),
-            },
-            Ok(ChatCompletionStreamEvent::Usage(usage)) => {
-                tracing::debug!(usage = %usage, "received provider stream usage");
-                return None;
-            }
-            Ok(ChatCompletionStreamEvent::Done) => Event::default().data("[DONE]"),
-            Err(error) => stream_error_event(error),
-        };
+    let client_stream = provider_stream.filter_map(move |result| {
+        let state = state.clone();
+        let quota = quota.clone();
+        async move {
+            let event = match result {
+                Ok(ChatCompletionStreamEvent::Delta(chunk)) => {
+                    match serde_json::to_string(&chunk) {
+                        Ok(chunk) => Event::default().data(chunk),
+                        Err(error) => stream_error_event(ProviderError::new(
+                            ProviderErrorKind::Unknown,
+                            provider,
+                            None,
+                            format!("failed to encode stream chunk: {error}"),
+                        )),
+                    }
+                }
+                Ok(ChatCompletionStreamEvent::Usage(total_tokens)) => {
+                    if let Some(quota) = quota.as_ref()
+                        && let Err(error) = state
+                            .usage_service()
+                            .update_quota(quota, total_tokens)
+                            .await
+                    {
+                        return Some(Ok::<Event, Infallible>(usage_error_event(error)));
+                    }
+                    return None;
+                }
+                Ok(ChatCompletionStreamEvent::Done) => Event::default().data("[DONE]"),
+                Err(error) => stream_error_event(error),
+            };
 
-        Some(Ok::<Event, Infallible>(event))
+            Some(Ok::<Event, Infallible>(event))
+        }
     });
 
     Sse::new(client_stream)
@@ -110,6 +130,20 @@ fn stream_error_event(error: ProviderError) -> Event {
                 "message": error.message,
                 "type": "provider_error",
                 "code": error.status.map(|status| status.to_string()),
+            }
+        })
+        .to_string(),
+    )
+}
+
+/// Builds an SSE error event when streamed usage cannot be recorded.
+fn usage_error_event(error: UsageError) -> Event {
+    Event::default().data(
+        json!({
+            "error": {
+                "message": error.to_string(),
+                "type": "usage_error",
+                "code": null,
             }
         })
         .to_string(),

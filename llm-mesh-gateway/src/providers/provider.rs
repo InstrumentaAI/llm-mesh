@@ -14,8 +14,8 @@ use crate::api::v1::models::{
 /// A provider-independent event emitted while a chat completion is streaming.
 #[derive(Debug)]
 pub enum ChatCompletionStreamEvent {
-    Delta(ChatCompletionChunk),
-    Usage(Value),
+    Delta(Box<ChatCompletionChunk>),
+    Usage(u64),
     Done,
 }
 
