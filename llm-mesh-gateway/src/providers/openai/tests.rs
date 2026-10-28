@@ -84,30 +84,19 @@ fn falls_back_when_the_body_carries_no_message() {
     }
 }
 
-/// Verifies that a deployment identifier selects the Azure-style endpoint path.
+/// Verifies that chat completions use the native OpenAI endpoint.
 #[test]
-fn builds_the_endpoint_for_each_deployment_style() {
-    let base = OpenAiProviderConfiguration {
+fn builds_the_chat_completions_endpoint() {
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
         base_url: "https://example.test/v1/".to_owned(),
         api_version: None,
         api_key: "key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
-    };
-
-    let direct = OpenAiProvider::new(base.clone());
-    assert_eq!(
-        direct.endpoint(),
-        "https://example.test/v1/chat/completions"
-    );
-
-    let deployed = OpenAiProvider::new(OpenAiProviderConfiguration {
-        deployment_id: Some("gpt4o".to_owned()),
-        ..base
     });
+
     assert_eq!(
-        deployed.endpoint(),
-        "https://example.test/v1/openai/deployments/gpt4o/chat/completions"
+        provider.endpoint(),
+        "https://example.test/v1/chat/completions"
     );
 }
 
@@ -118,7 +107,6 @@ fn builds_the_responses_endpoint() {
         base_url: "https://example.test/v1/".to_owned(),
         api_version: None,
         api_key: "key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
 
@@ -128,30 +116,19 @@ fn builds_the_responses_endpoint() {
     );
 }
 
-/// Verifies that embeddings use the correct direct and Azure-style endpoint paths.
+/// Verifies that embeddings use the native OpenAI endpoint.
 #[test]
-fn builds_the_embeddings_endpoint_for_each_deployment_style() {
-    let base = OpenAiProviderConfiguration {
+fn builds_the_embeddings_endpoint() {
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
         base_url: "https://example.test/v1/".to_owned(),
         api_version: None,
         api_key: "key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
-    };
-
-    let direct = OpenAiProvider::new(base.clone());
-    assert_eq!(
-        direct.embedding_endpoint(),
-        "https://example.test/v1/embeddings"
-    );
-
-    let deployed = OpenAiProvider::new(OpenAiProviderConfiguration {
-        deployment_id: Some("text-embedding-3-small".to_owned()),
-        ..base
     });
+
     assert_eq!(
-        deployed.embedding_endpoint(),
-        "https://example.test/v1/openai/deployments/text-embedding-3-small/embeddings"
+        provider.embedding_endpoint(),
+        "https://example.test/v1/embeddings"
     );
 }
 
@@ -287,7 +264,6 @@ data: [DONE]
         base_url: format!("http://{address}"),
         api_version: None,
         api_key: "test-key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
     let request: ChatCompletionRequest = serde_json::from_value(json!({
@@ -364,7 +340,6 @@ async fn creates_a_buffered_openai_response() {
         base_url: format!("http://{address}"),
         api_version: None,
         api_key: "test-key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
     let request: ResponseRequest = serde_json::from_value(json!({
@@ -423,7 +398,6 @@ async fn creates_openai_embeddings() {
         base_url: format!("http://{address}"),
         api_version: None,
         api_key: "test-key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
     let request: EmbeddingRequest = serde_json::from_value(json!({
@@ -492,7 +466,6 @@ data: {"type":"response.completed","sequence_number":2,"response":{"id":"resp-te
         base_url: format!("http://{address}"),
         api_version: None,
         api_key: "test-key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
     let request: ResponseRequest = serde_json::from_value(json!({
@@ -570,7 +543,6 @@ async fn maps_an_openai_response_failure() {
         base_url: format!("http://{address}"),
         api_version: None,
         api_key: "test-key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
     let request: ResponseRequest = serde_json::from_value(json!({
@@ -608,7 +580,6 @@ async fn maps_an_openai_embeddings_failure() {
         base_url: format!("http://{address}"),
         api_version: None,
         api_key: "test-key".to_owned(),
-        deployment_id: None,
         timeout: Duration::from_secs(1),
     });
     let request: EmbeddingRequest = serde_json::from_value(json!({

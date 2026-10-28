@@ -23,7 +23,6 @@ pub struct OpenAiProviderConfiguration {
     pub base_url: String,
     pub api_version: Option<String>,
     pub api_key: String,
-    pub deployment_id: Option<String>,
     pub timeout: Duration,
 }
 
@@ -45,7 +44,6 @@ impl OpenAiProviderConfiguration {
                 .unwrap_or_else(|_| DEFAULT_OPENAI_BASE_URL.to_owned()),
             api_version: env::var("OPENAI_API_VERSION").ok(),
             api_key,
-            deployment_id: env::var("OPENAI_DEPLOYMENT_ID").ok(),
             timeout: Duration::from_secs(DEFAULT_OPENAI_TIMEOUT_SECONDS),
         })
     }
@@ -123,18 +121,12 @@ impl OpenAiProvider {
             .to_owned()
     }
 
-    /** Builds the chat-completions endpoint for direct OpenAI or Azure-style deployments. */
+    /** Builds the native OpenAI chat-completions endpoint. */
     fn endpoint(&self) -> String {
-        match &self.configuration.deployment_id {
-            Some(deployment_id) => format!(
-                "{}/openai/deployments/{deployment_id}/chat/completions",
-                self.configuration.base_url.trim_end_matches('/')
-            ),
-            None => format!(
-                "{}/chat/completions",
-                self.configuration.base_url.trim_end_matches('/')
-            ),
-        }
+        format!(
+            "{}/chat/completions",
+            self.configuration.base_url.trim_end_matches('/')
+        )
     }
 
     /** Builds the native OpenAI Responses API endpoint. */
@@ -145,18 +137,12 @@ impl OpenAiProvider {
         )
     }
 
-    /** Builds the embeddings endpoint for direct OpenAI or Azure-style deployments. */
+    /** Builds the native OpenAI embeddings endpoint. */
     fn embedding_endpoint(&self) -> String {
-        match &self.configuration.deployment_id {
-            Some(deployment_id) => format!(
-                "{}/openai/deployments/{deployment_id}/embeddings",
-                self.configuration.base_url.trim_end_matches('/')
-            ),
-            None => format!(
-                "{}/embeddings",
-                self.configuration.base_url.trim_end_matches('/')
-            ),
-        }
+        format!(
+            "{}/embeddings",
+            self.configuration.base_url.trim_end_matches('/')
+        )
     }
 
     /** Builds the authenticated HTTP request shared by buffered and streaming completions. */
