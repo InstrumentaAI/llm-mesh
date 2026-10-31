@@ -7,13 +7,13 @@ use futures_util::{StreamExt, stream};
 use llm_mesh_gateway::{
     api::v1::models::{
         ChatCompletionChunk, ChatCompletionChunkChoice, ChatCompletionRequest,
-        ChatCompletionResponse, DecisionRequest, DecisionResponse, EmbeddingRequest,
-        EmbeddingResponse, ModelResponse, ResponseRequest,
+        ChatCompletionResponse, DecisionRequest, DecisionResponse, EmbeddingData, EmbeddingRequest,
+        EmbeddingResponse, EmbeddingUsage, EmbeddingVector, ModelResponse, ResponseRequest,
     },
     app_state::AppState,
     providers::{
-        ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError, ProviderId,
-        ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
+        ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError,
+        ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
     },
     routes::router,
     services::{
@@ -64,7 +64,10 @@ impl UsageLimitService for TestUsageLimitService {
     }
 }
 
-struct TestProvider;
+#[derive(Default)]
+struct TestProvider {
+    fail_embedding: bool,
+}
 
 #[async_trait]
 impl Provider for TestProvider {
@@ -139,9 +142,33 @@ impl Provider for TestProvider {
 
     async fn embedding(
         &self,
-        _request: &EmbeddingRequest,
+        request: &EmbeddingRequest,
     ) -> Result<EmbeddingResponse, ProviderError> {
-        unreachable!("chat completion tests never dispatch an embeddings request")
+        if self.fail_embedding {
+            return Err(ProviderError::new(
+                ProviderErrorKind::InvalidRequest,
+                ProviderId::OpenAi,
+                Some(400),
+                "invalid embedding input",
+            ));
+        }
+
+        Ok(EmbeddingResponse {
+            object: "list".to_owned(),
+            data: vec![EmbeddingData {
+                object: "embedding".to_owned(),
+                embedding: EmbeddingVector::Float(vec![0.1, -0.2, 0.3]),
+                index: 0,
+                extra: Default::default(),
+            }],
+            model: request.model.clone(),
+            usage: EmbeddingUsage {
+                prompt_tokens: 2,
+                total_tokens: 2,
+                extra: Default::default(),
+            },
+            extra: Default::default(),
+        })
     }
 
     async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError> {
@@ -219,7 +246,7 @@ impl Provider for TestProvider {
 
 fn test_app_state() -> (AppState, Arc<AtomicU64>) {
     app_state_with(Arc::new(ProviderRegistry::new([
-        Arc::new(TestProvider) as Arc<dyn Provider>
+        Arc::new(TestProvider::default()) as Arc<dyn Provider>,
     ])))
 }
 
@@ -238,13 +265,22 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         },
     )]);
     let identity_provider = Arc::new(InMemoryClientIdentityProvider::new(identities));
-    let known_models = ModelCatalogSnapshot::new([(
-        "gpt-4o-mini".to_owned(),
-        RouteTarget {
-            provider: ProviderId::OpenAi,
-            provider_model: "gpt-4o-mini".to_owned(),
-        },
-    )]);
+    let known_models = ModelCatalogSnapshot::new([
+        (
+            "gpt-4o-mini".to_owned(),
+            RouteTarget {
+                provider: ProviderId::OpenAi,
+                provider_model: "gpt-4o-mini".to_owned(),
+            },
+        ),
+        (
+            "text-embedding-3-small".to_owned(),
+            RouteTarget {
+                provider: ProviderId::OpenAi,
+                provider_model: "text-embedding-3-small".to_owned(),
+            },
+        ),
+    ]);
     let policy_service = ModelRoutingPolicyService::new(
         Arc::new(InMemoryModelRoutingProvider::new(
             ModelRoutingSnapshot::default(),
@@ -286,6 +322,123 @@ async fn returns_provider_response() {
     assert_eq!(body["object"], "chat.completion");
     assert_eq!(body["model"], "gpt-4o-mini");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
+}
+
+#[tokio::test]
+async fn returns_embedding_response_and_tracks_usage() {
+    let (state, tracked_tokens) = test_app_state();
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "text-embedding-3-small",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 2);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["object"], "list");
+    assert_eq!(body["model"], "text-embedding-3-small");
+    assert_eq!(body["data"][0]["embedding"], json!([0.1, -0.2, 0.3]));
+    assert_eq!(body["usage"]["total_tokens"], 2);
+}
+
+#[tokio::test]
+async fn rejects_invalid_embedding_input() {
+    let (state, tracked_tokens) = test_app_state();
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "text-embedding-3-small",
+                "input": ""
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn rejects_unknown_embedding_model() {
+    let (state, tracked_tokens) = test_app_state();
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "unknown-embedding-model",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn returns_service_unavailable_when_embedding_provider_is_not_configured() {
+    let (state, tracked_tokens) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "text-embedding-3-small",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn returns_embedding_provider_error() {
+    let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
+        fail_embedding: true,
+    }) as Arc<dyn Provider>]));
+    let (state, tracked_tokens) = app_state_with(providers);
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "text-embedding-3-small",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["message"], "invalid embedding input");
 }
 
 #[tokio::test]
