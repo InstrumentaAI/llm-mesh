@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use llm_mesh_gateway::{
     api::v1::models::{
-        ChatCompletionRequest, ChatCompletionResponse, EmbeddingRequest, EmbeddingResponse,
-        ModelResponse, ResponseRequest,
+        ChatCompletionRequest, ChatCompletionResponse, DecisionRequest, DecisionResponse,
+        EmbeddingRequest, EmbeddingResponse, ModelResponse, ResponseRequest,
     },
     providers::{
         ChatCompletionEventStream, Provider, ProviderError, ProviderId, ProviderRegistry,
@@ -35,6 +35,13 @@ impl Provider for TestProvider {
         &self,
         _request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionEventStream, ProviderError> {
+        unreachable!("registry tests never dispatch a request")
+    }
+
+    async fn decision(
+        &self,
+        _request: &DecisionRequest,
+    ) -> Result<DecisionResponse, ProviderError> {
         unreachable!("registry tests never dispatch a request")
     }
 

@@ -210,6 +210,7 @@ async fn protects_every_registered_v1_route() {
         ("POST", "/v1/chat/completions"),
         ("POST", "/v1/responses"),
         ("POST", "/v1/completions"),
+        ("POST", "/v1/decisions"),
         ("POST", "/v1/embeddings"),
         ("GET", "/v1/models"),
     ];
@@ -225,6 +226,22 @@ async fn protects_every_registered_v1_route() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
         assert_eq!(response.headers()["www-authenticate"], "Bearer");
     }
+}
+
+#[tokio::test]
+async fn decision_route_is_registered_but_not_implemented() {
+    let application = app(Arc::new(authentication_service(
+        VALID_API_KEY,
+        client(ClientStatus::Active),
+    )));
+    let request = Request::post("/v1/decisions")
+        .header(AUTHORIZATION, format!("Bearer {VALID_API_KEY}"))
+        .body(Body::empty())
+        .unwrap();
+
+    let response = application.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
 }
 
 #[tokio::test]

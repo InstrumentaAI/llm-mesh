@@ -10,8 +10,8 @@ use super::{
     ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
 };
 use crate::api::v1::models::{
-    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, EmbeddingRequest,
-    EmbeddingResponse, ModelResponse, ResponseRequest,
+    ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, DecisionRequest,
+    DecisionResponse, EmbeddingRequest, EmbeddingResponse, ModelResponse, ResponseRequest,
 };
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -518,6 +518,19 @@ impl Provider for OpenAiProvider {
         .boxed();
 
         Ok(events)
+    }
+
+    /** Reports that OpenAI Decisions dispatch is not implemented by this adapter yet. */
+    async fn decision(
+        &self,
+        _request: &DecisionRequest,
+    ) -> Result<DecisionResponse, ProviderError> {
+        Err(ProviderError::new(
+            ProviderErrorKind::ProviderUnavailable,
+            self.id(),
+            None,
+            "OpenAI Decisions API is not implemented",
+        ))
     }
 
     /** Sends a buffered embeddings request and decodes the complete JSON response. */
