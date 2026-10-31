@@ -15,8 +15,8 @@ use llm_mesh_gateway::{
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
-        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, QuotaContext,
-        UsageError, UsageService, default_policy_service,
+        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, RequestLimitContext,
+        RequestLimitError, RequestLimitService, default_policy_service,
     },
 };
 use serde_json::Value;
@@ -26,19 +26,26 @@ use uuid::Uuid;
 const VALID_API_KEY: &str = "llm_mesh_valid_test_key";
 const CLIENT_ID: Uuid = Uuid::from_u128(1);
 
-struct TestUsageService;
+struct TestRequestLimitService;
 
 #[async_trait]
-impl UsageService for TestUsageService {
-    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+impl RequestLimitService for TestRequestLimitService {
+    async fn validate_limits(
+        &self,
+        _client_id: Uuid,
+    ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
         Ok(None)
     }
 
-    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
+    async fn update_usage(
+        &self,
+        _context: &RequestLimitContext,
+        _tokens: u64,
+    ) -> Result<(), RequestLimitError> {
         Ok(())
     }
 
-    async fn check_readiness(&self) -> Result<(), UsageError> {
+    async fn check_readiness(&self) -> Result<(), RequestLimitError> {
         Ok(())
     }
 }
@@ -66,7 +73,7 @@ fn app(authentication_service: Arc<dyn AuthenticationService>) -> axum::Router {
     router(AppState::new(
         authentication_service,
         default_policy_service(),
-        Arc::new(TestUsageService),
+        Arc::new(TestRequestLimitService),
         Arc::new(ProviderRegistry::default()),
     ))
 }

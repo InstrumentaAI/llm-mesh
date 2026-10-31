@@ -10,44 +10,58 @@ use llm_mesh_gateway::{
     providers::ProviderRegistry,
     routes::router,
     services::{
-        QuotaContext, UsageError, UsageService, default_authentication_service,
-        default_policy_service,
+        RequestLimitContext, RequestLimitError, RequestLimitService,
+        default_authentication_service, default_policy_service,
     },
 };
 use tower::ServiceExt;
 use uuid::Uuid;
 
-struct TestUsageService;
+struct TestRequestLimitService;
 
 #[async_trait]
-impl UsageService for TestUsageService {
-    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+impl RequestLimitService for TestRequestLimitService {
+    async fn validate_limits(
+        &self,
+        _client_id: Uuid,
+    ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
         Ok(None)
     }
 
-    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
+    async fn update_usage(
+        &self,
+        _context: &RequestLimitContext,
+        _tokens: u64,
+    ) -> Result<(), RequestLimitError> {
         Ok(())
     }
 
-    async fn check_readiness(&self) -> Result<(), UsageError> {
+    async fn check_readiness(&self) -> Result<(), RequestLimitError> {
         Ok(())
     }
 }
 
-struct UnavailableUsageService;
+struct UnavailableRequestLimitService;
 
 #[async_trait]
-impl UsageService for UnavailableUsageService {
-    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+impl RequestLimitService for UnavailableRequestLimitService {
+    async fn validate_limits(
+        &self,
+        _client_id: Uuid,
+    ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
         Ok(None)
     }
 
-    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
+    async fn update_usage(
+        &self,
+        _context: &RequestLimitContext,
+        _tokens: u64,
+    ) -> Result<(), RequestLimitError> {
         Ok(())
     }
 
-    async fn check_readiness(&self) -> Result<(), UsageError> {
-        Err(UsageError::Unavailable(
+    async fn check_readiness(&self) -> Result<(), RequestLimitError> {
+        Err(RequestLimitError::Unavailable(
             "usage store unreachable".to_owned(),
         ))
     }
@@ -57,7 +71,7 @@ fn test_app_state() -> AppState {
     AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        Arc::new(TestUsageService),
+        Arc::new(TestRequestLimitService),
         Arc::new(ProviderRegistry::default()),
     )
 }
@@ -140,7 +154,7 @@ async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable()
     let state = AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        Arc::new(UnavailableUsageService),
+        Arc::new(UnavailableRequestLimitService),
         Arc::new(ProviderRegistry::default()),
     )
     .with_configuration_snapshot_providers(loaded_configuration());

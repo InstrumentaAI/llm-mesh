@@ -20,8 +20,8 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-        ModelRoutingPolicyService, ModelRoutingSnapshot, QuotaContext, RouteTarget, UsageError,
-        UsageService,
+        ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
+        RequestLimitService, RouteTarget,
     },
 };
 use serde_json::json;
@@ -34,25 +34,32 @@ use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 
-struct TestUsageService {
+struct TestRequestLimitService {
     tracked_tokens: Arc<AtomicU64>,
 }
 
 #[async_trait]
-impl UsageService for TestUsageService {
-    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
-        Ok(Some(QuotaContext {
+impl RequestLimitService for TestRequestLimitService {
+    async fn validate_limits(
+        &self,
+        _client_id: Uuid,
+    ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
+        Ok(Some(RequestLimitContext {
             policy_id: "test-policy".to_owned(),
             period_hours: 24,
         }))
     }
 
-    async fn update_quota(&self, _context: &QuotaContext, tokens: u64) -> Result<(), UsageError> {
+    async fn update_usage(
+        &self,
+        _context: &RequestLimitContext,
+        tokens: u64,
+    ) -> Result<(), RequestLimitError> {
         self.tracked_tokens.store(tokens, Ordering::SeqCst);
         Ok(())
     }
 
-    async fn check_readiness(&self) -> Result<(), UsageError> {
+    async fn check_readiness(&self) -> Result<(), RequestLimitError> {
         Ok(())
     }
 }
@@ -240,7 +247,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
     let state = AppState::new(
         Arc::new(ApiKeyAuthenticationService::new(identity_provider)),
         Arc::new(policy_service),
-        Arc::new(TestUsageService {
+        Arc::new(TestRequestLimitService {
             tracked_tokens: Arc::clone(&tracked_tokens),
         }),
         providers,

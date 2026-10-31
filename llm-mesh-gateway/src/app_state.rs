@@ -5,7 +5,7 @@ use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
     ClientIdentitySnapshot, InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
     InMemoryModelRoutingProvider, ModelCatalogSnapshot, ModelRoutingPolicyService,
-    ModelRoutingSnapshot, PolicyService, UsageService, default_usage_service,
+    ModelRoutingSnapshot, PolicyService, RequestLimitService, default_request_limit_service,
 };
 use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 
@@ -18,7 +18,7 @@ use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 pub struct AppState {
     authentication_service: Arc<dyn AuthenticationService>,
     policy_service: Arc<dyn PolicyService>,
-    usage_service: Arc<dyn UsageService>,
+    request_limit_service: Arc<dyn RequestLimitService>,
     budget_policy_service: Option<Arc<BudgetPolicyService>>,
     providers: Arc<ProviderRegistry>,
     configuration: Option<ConfigurationSnapshotProviders>,
@@ -109,7 +109,7 @@ impl AppState {
         Self::new(
             authentication_service,
             policy_service,
-            default_usage_service(usage_store),
+            default_request_limit_service(usage_store),
             Arc::new(default_provider_registry()),
         )
         .with_configuration_snapshot_providers(configuration)
@@ -119,13 +119,13 @@ impl AppState {
     pub fn new(
         authentication_service: Arc<dyn AuthenticationService>,
         policy_service: Arc<dyn PolicyService>,
-        usage_service: Arc<dyn UsageService>,
+        request_limit_service: Arc<dyn RequestLimitService>,
         providers: Arc<ProviderRegistry>,
     ) -> Self {
         Self {
             authentication_service,
             policy_service,
-            usage_service,
+            request_limit_service,
             budget_policy_service: None,
             providers,
             configuration: None,
@@ -160,9 +160,9 @@ impl AppState {
         self.policy_service.as_ref()
     }
 
-    /// Returns the service that accounts for and limits caller usage.
-    pub fn usage_service(&self) -> &dyn UsageService {
-        self.usage_service.as_ref()
+    /// Returns the service that admits requests and records their usage.
+    pub fn request_limit_service(&self) -> &dyn RequestLimitService {
+        self.request_limit_service.as_ref()
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured here.

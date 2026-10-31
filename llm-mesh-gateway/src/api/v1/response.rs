@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     app_state::AppState,
     providers::{ProviderError, ProviderErrorKind, ProviderId, ResponseEventStream},
-    services::{AuthenticatedClient, QuotaContext, UsageError},
+    services::{AuthenticatedClient, RequestLimitContext, RequestLimitError},
 };
 
 use super::models::{ApiError, ResponseRequest};
@@ -44,24 +44,29 @@ async fn create(
         .provider(routed.provider)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
-    let quota = state.usage_service().validate_quota(client.id).await?;
+    let limit_context = state
+        .request_limit_service()
+        .validate_limits(client.id)
+        .await?;
     if request.stream.unwrap_or(false) {
         let provider_stream = provider.response_stream(&request).await?;
         return Ok(streaming_response(
             state,
             routed.provider,
             provider_stream,
-            quota,
+            limit_context,
         ));
     }
 
     let response = provider.response(&request).await?;
 
-    if let Some(quota) = quota {
-        let total_tokens = response.total_tokens().ok_or(UsageError::MissingUsage)?;
+    if let Some(limit_context) = limit_context {
+        let total_tokens = response
+            .total_tokens()
+            .ok_or(RequestLimitError::MissingUsage)?;
         state
-            .usage_service()
-            .update_quota(&quota, total_tokens)
+            .request_limit_service()
+            .update_usage(&limit_context, total_tokens)
             .await?;
     }
 
@@ -73,19 +78,19 @@ fn streaming_response(
     state: AppState,
     provider: ProviderId,
     provider_stream: ResponseEventStream,
-    quota: Option<QuotaContext>,
+    limit_context: Option<RequestLimitContext>,
 ) -> Response {
     let client_stream = provider_stream.then(move |result| {
         let state = state.clone();
-        let quota = quota.clone();
+        let limit_context = limit_context.clone();
         async move {
             let event = match result {
                 Ok(event) => {
-                    if let Some(quota) = quota.as_ref()
+                    if let Some(limit_context) = limit_context.as_ref()
                         && let Some(total_tokens) = event.total_tokens
                         && let Err(error) = state
-                            .usage_service()
-                            .update_quota(quota, total_tokens)
+                            .request_limit_service()
+                            .update_usage(limit_context, total_tokens)
                             .await
                     {
                         return Ok::<Event, Infallible>(response_stream_error_event(

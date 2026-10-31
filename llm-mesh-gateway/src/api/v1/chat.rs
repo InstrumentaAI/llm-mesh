@@ -18,7 +18,7 @@ use crate::{
         ChatCompletionEventStream, ChatCompletionStreamEvent, ProviderError, ProviderErrorKind,
         ProviderId,
     },
-    services::{AuthenticatedClient, QuotaContext, UsageError},
+    services::{AuthenticatedClient, RequestLimitContext, RequestLimitError},
 };
 
 use super::models::{ApiError, ChatCompletionRequest};
@@ -49,24 +49,29 @@ async fn create(
         .provider(routed.provider)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
-    let quota = state.usage_service().validate_quota(client.id).await?;
+    let limit_context = state
+        .request_limit_service()
+        .validate_limits(client.id)
+        .await?;
     if request.stream.unwrap_or(false) {
         let provider_stream = provider.chat_completion_stream(&request).await?;
         return Ok(streaming_response(
             state,
             routed.provider,
             provider_stream,
-            quota,
+            limit_context,
         ));
     }
 
     let response = provider.chat_completion(&request).await?;
 
-    if let Some(quota) = quota {
-        let total_tokens = response.total_tokens().ok_or(UsageError::MissingUsage)?;
+    if let Some(limit_context) = limit_context {
+        let total_tokens = response
+            .total_tokens()
+            .ok_or(RequestLimitError::MissingUsage)?;
         state
-            .usage_service()
-            .update_quota(&quota, total_tokens)
+            .request_limit_service()
+            .update_usage(&limit_context, total_tokens)
             .await?;
     }
 
@@ -77,11 +82,11 @@ fn streaming_response(
     state: AppState,
     provider: ProviderId,
     provider_stream: ChatCompletionEventStream,
-    quota: Option<QuotaContext>,
+    limit_context: Option<RequestLimitContext>,
 ) -> Response {
     let client_stream = provider_stream.filter_map(move |result| {
         let state = state.clone();
-        let quota = quota.clone();
+        let limit_context = limit_context.clone();
         async move {
             let event = match result {
                 Ok(ChatCompletionStreamEvent::Delta(chunk)) => {
@@ -96,13 +101,13 @@ fn streaming_response(
                     }
                 }
                 Ok(ChatCompletionStreamEvent::Usage(total_tokens)) => {
-                    if let Some(quota) = quota.as_ref()
+                    if let Some(limit_context) = limit_context.as_ref()
                         && let Err(error) = state
-                            .usage_service()
-                            .update_quota(quota, total_tokens)
+                            .request_limit_service()
+                            .update_usage(limit_context, total_tokens)
                             .await
                     {
-                        return Some(Ok::<Event, Infallible>(usage_error_event(error)));
+                        return Some(Ok::<Event, Infallible>(request_limit_error_event(error)));
                     }
                     return None;
                 }
@@ -137,12 +142,12 @@ fn stream_error_event(error: ProviderError) -> Event {
 }
 
 /// Builds an SSE error event when streamed usage cannot be recorded.
-fn usage_error_event(error: UsageError) -> Event {
+fn request_limit_error_event(error: RequestLimitError) -> Event {
     Event::default().data(
         json!({
             "error": {
                 "message": error.to_string(),
-                "type": "usage_error",
+                "type": "request_limit_error",
                 "code": null,
             }
         })
