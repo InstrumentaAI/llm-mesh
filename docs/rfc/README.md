@@ -15,6 +15,7 @@ This directory contains Request for Comments (RFC) documents for architectural d
 | 2026-08-04 | [Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) | Draft | V1 data-plane entry point with a reserved future control-plane namespace |
 n
 | 2026-09-04 | [Provider Integration](./2026-09-04-provider-integration.md) | Draft | Common provider interface, internal types, OpenAI and Anthropic adapters, streaming, errors |
+| 2026-10-29 | [Rate Limiting](./2026-10-29-rate-limiting.md) | Draft | Request-count limits with co-located Redis counters and local fallback |
 ## RFC Process
 
 1. **Draft** - Proposal is open for discussion
