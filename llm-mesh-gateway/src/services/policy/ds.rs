@@ -16,6 +16,14 @@ pub struct RoutedModel {
     pub model_fallbacks: Vec<RouteTarget>,
 }
 
+/// Model metadata exposed through the public model-discovery endpoint.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AvailableModel {
+    pub id: String,
+    pub provider: ProviderId,
+    pub created_at: i64,
+}
+
 /// Failures produced while evaluating request and routing policy.
 #[derive(Debug, Error)]
 pub enum PolicyError {

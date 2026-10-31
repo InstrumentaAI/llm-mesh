@@ -25,7 +25,11 @@ fn policy_service(
             ModelRoutingSnapshot::new(aliases),
         )),
         Arc::new(InMemoryModelCatalogProvider::new(
-            ModelCatalogSnapshot::new(known_models),
+            ModelCatalogSnapshot::new(
+                known_models
+                    .into_iter()
+                    .map(|(name, target)| (name, target, 1_789_156_800)),
+            ),
         )),
     )
 }
