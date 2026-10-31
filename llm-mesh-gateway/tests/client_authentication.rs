@@ -259,6 +259,22 @@ async fn legacy_completion_route_is_not_registered() {
 }
 
 #[tokio::test]
+async fn decision_route_is_registered_but_not_implemented() {
+    let application = app(Arc::new(authentication_service(
+        VALID_API_KEY,
+        client(ClientStatus::Active),
+    )));
+    let request = Request::post("/v1/decisions")
+        .header(AUTHORIZATION, format!("Bearer {VALID_API_KEY}"))
+        .body(Body::empty())
+        .unwrap();
+
+    let response = application.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+}
+
+#[tokio::test]
 async fn returns_a_generic_openai_shaped_authentication_error() {
     let application = app(Arc::new(authentication_service(
         VALID_API_KEY,
