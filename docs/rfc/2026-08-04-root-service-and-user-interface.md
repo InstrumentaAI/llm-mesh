@@ -46,7 +46,7 @@ Future: admin UI / automation → /admin/v1/* control-plane API
 | Route namespace | Purpose | Example request |
 |---|---|---|
 | `/v1/chat/completions` | Generates a response from an ordered conversation of role-based messages; the primary V1 inference endpoint. | `POST /v1/chat/completions` with `{"model":"openai-small","messages":[{"role":"user","content":"Explain Rust."}]}` |
-| `/v1/completions` | Generates a continuation from a plain-text prompt; retained for compatibility with completion-style clients. | `POST /v1/completions` with `{"model":"openai-small","prompt":"Rust is a language that"}` |
+| `/v1/responses` | Generates a model response from text, messages, or other supported input items. | `POST /v1/responses` with `{"model":"openai-small","input":"Explain Rust."}` |
 | `/v1/embeddings` | Converts text into numeric vectors for similarity search, retrieval, clustering, and related tasks. | `POST /v1/embeddings` with `{"model":"embedding-small","input":"How do I reset my password?"}` |
 | `/v1/models` | Lists models and aliases available through the gateway. | `GET /v1/models` |
 | `/health` | Returns success when the gateway process is alive and able to respond. | `GET /health` |
@@ -61,7 +61,7 @@ GET /health → 200 OK
 GET /ready  → 503 Service Unavailable
 ```
 
-The `/v1/*` namespace is the V1 public data-plane API. Its initial operations are those defined in the [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) RFC, including `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, and `/v1/models`.
+The `/v1/*` namespace is the V1 public data-plane API. Its initial operations are those defined in the [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) RFC, including `/v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, and `/v1/models`.
 
 The reserved `/admin/v1/*` namespace is for future configuration and operational APIs, such as provider, model, key, policy, and user management. It must use distinct authentication and authorization from the data plane and must not call provider clients, storage implementations, or gateway internals directly.
 
@@ -79,7 +79,7 @@ src/
     └── v1/
         ├── mod.rs          # Combines V1 route groups
         ├── chat.rs         # /v1/chat/completions
-        ├── completions.rs  # /v1/completions
+        ├── response.rs     # /v1/responses
         ├── embeddings.rs   # /v1/embeddings
         └── models.rs       # /v1/models
 ```
