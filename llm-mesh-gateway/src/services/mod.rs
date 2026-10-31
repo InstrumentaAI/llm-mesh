@@ -3,6 +3,7 @@
 mod authentication;
 mod budget;
 mod model_catalog;
+mod model_permissions;
 mod policy;
 mod routing;
 mod usage;
@@ -24,6 +25,11 @@ pub use model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogSnapshot,
     ModelCatalogSnapshotError, ModelCatalogSnapshotPublisher, RawModelCatalogRecord,
     RawModelCatalogSnapshot, build_model_catalog_snapshot,
+};
+pub use model_permissions::{
+    InMemoryModelPermissionProvider, ModelPermissionEffect, ModelPermissionProvider,
+    ModelPermissionSnapshot, ModelPermissionSnapshotError, ModelPermissionSnapshotPublisher,
+    RawModelPermissionRecord, RawModelPermissionSnapshot, build_model_permission_snapshot,
 };
 pub use policy::{
     AvailableModel, ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel,

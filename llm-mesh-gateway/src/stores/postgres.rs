@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
-    StoredClientAuthenticationRecord, StoredModelCatalogRecord,
+    StoredClientAuthenticationRecord, StoredModelCatalogRecord, StoredModelPermissionRecord,
 };
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
@@ -20,6 +20,7 @@ const CONNECT_OPERATION: &str = "connect";
 const LIST_CLIENTS_OPERATION: &str = "list_clients";
 const LOAD_MODEL_CATALOG_OPERATION: &str = "load_model_catalog";
 const LOAD_BUDGET_POLICIES_OPERATION: &str = "load_budget_policies";
+const LOAD_MODEL_PERMISSIONS_OPERATION: &str = "load_model_permissions";
 
 const LIST_CLIENTS_QUERY: &str = r#"
     SELECT
@@ -54,6 +55,15 @@ const LOAD_BUDGET_POLICIES_QUERY: &str = r#"
         enabled
     FROM budget_policies
     ORDER BY client_id
+"#;
+
+const LOAD_MODEL_PERMISSIONS_QUERY: &str = r#"
+    SELECT
+        client_id,
+        model_id,
+        effect
+    FROM client_model_permissions
+    ORDER BY client_id, model_id
 "#;
 
 type ClientRow = (
@@ -203,6 +213,26 @@ impl ConfigurationStore for PostgresConfigurationStore {
                     limit_amount,
                     period_hours,
                     enabled,
+                },
+            )
+            .collect())
+    }
+
+    async fn load_model_permissions(
+        &self,
+    ) -> Result<Vec<StoredModelPermissionRecord>, ConfigurationStoreError> {
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, String)>(LOAD_MODEL_PERMISSIONS_QUERY)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| Self::map_query_error(LOAD_MODEL_PERMISSIONS_OPERATION, error))?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(client_id, model_id, effect)| StoredModelPermissionRecord {
+                    client_id,
+                    model_id,
+                    effect,
                 },
             )
             .collect())

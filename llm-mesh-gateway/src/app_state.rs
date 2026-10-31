@@ -4,8 +4,9 @@ use crate::providers::{Provider, ProviderId, ProviderRegistry, default_provider_
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
     ClientIdentitySnapshot, InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
-    InMemoryModelRoutingProvider, ModelCatalogSnapshot, ModelRoutingPolicyService,
-    ModelRoutingSnapshot, PolicyService, UsageLimitService, default_usage_limit_service,
+    InMemoryModelPermissionProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
+    ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+    UsageLimitService, default_usage_limit_service,
 };
 use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 
@@ -30,6 +31,7 @@ pub struct ConfigurationSnapshotProviders {
     client_identities: Arc<InMemoryClientIdentityProvider>,
     model_routing: Arc<InMemoryModelRoutingProvider>,
     model_catalog: Arc<InMemoryModelCatalogProvider>,
+    model_permissions: Arc<InMemoryModelPermissionProvider>,
 }
 
 impl Default for ConfigurationSnapshotProviders {
@@ -43,6 +45,9 @@ impl Default for ConfigurationSnapshotProviders {
             )),
             model_catalog: Arc::new(InMemoryModelCatalogProvider::new(
                 ModelCatalogSnapshot::default(),
+            )),
+            model_permissions: Arc::new(InMemoryModelPermissionProvider::new(
+                ModelPermissionSnapshot::default(),
             )),
         }
     }
@@ -61,11 +66,16 @@ impl ConfigurationSnapshotProviders {
         Arc::clone(&self.model_catalog)
     }
 
+    pub fn model_permissions(&self) -> Arc<InMemoryModelPermissionProvider> {
+        Arc::clone(&self.model_permissions)
+    }
+
     /// Returns whether every serving provider has published its initial validated snapshot.
     pub fn is_ready(&self) -> bool {
         self.client_identities.is_ready()
             && self.model_routing.is_ready()
             && self.model_catalog.is_ready()
+            && self.model_permissions.is_ready()
     }
 }
 
