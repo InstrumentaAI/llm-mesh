@@ -46,7 +46,7 @@ llm-mesh-gateway/
 ├── src/
 │   ├── main.rs
 │   ├── config.rs
-│   ├── api/v1/             # chat, completions, embeddings, models
+│   ├── api/v1/             # chat, responses, embeddings, models
 │   ├── middleware/         # auth, rate limits, tracing
 │   ├── core/               # routing, retry, fallback, streaming
 │   ├── providers/          # native provider clients
@@ -64,7 +64,7 @@ llm-mesh-gateway/
 The public API is versioned under `/v1/` and is OpenAI-compatible where practical:
 
 - `POST /v1/chat/completions`
-- `POST /v1/completions`
+- `POST /v1/responses`
 - `POST /v1/embeddings`
 - `GET /v1/models`
 

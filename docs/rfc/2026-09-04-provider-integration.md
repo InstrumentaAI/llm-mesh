@@ -41,7 +41,7 @@ pub trait Provider: Send + Sync {
 }
 ```
 
-An implementation does four things: translate `ProviderChatRequest` into the provider's wire request, make the HTTP call with the provider's auth scheme, translate the provider's response or event stream back into the gateway types, and translate provider failures into `ProviderError`. `/v1/completions` and `/v1/embeddings` follow the same pattern with their own request and response types and are not detailed here.
+An implementation does four things: translate `ProviderChatRequest` into the provider's wire request, make the HTTP call with the provider's auth scheme, translate the provider's response or event stream back into the gateway types, and translate provider failures into `ProviderError`. `/v1/responses` and `/v1/embeddings` follow the same pattern with their own request and response types and are not detailed here.
 
 ### Internal types
 
@@ -51,7 +51,7 @@ The gateway defines an explicit set of **base fields for both the request and th
 
 The Rust types shown throughout this RFC are illustrative. They fix the shape and semantics — a per-operation base set plus `extra` for each request and response, one common error type carrying a category, one normalized stream event — not the exact field list, which is settled in implementation.
 
-Each gateway operation (chat, completions, embeddings) has its own request and
+Each gateway operation (chat completions, responses, embeddings) has its own request and
 response type. There is no single generic request type: the operations differ in
 their base fields, so one shared struct would be a bag of optionals. Every type
 carries its own base fields plus an `extra` for provider-specific data (see
@@ -234,5 +234,4 @@ Provider keys are held by the gateway and are never returned to a caller, per [a
 2. Whether provider-specific streaming output (for example Anthropic thinking deltas) is surfaced as `ProviderStreamEvent::Extra` or only collected into the final response `extra`.
 3. The minimum normalized feature set a new provider must support before it can be enabled (from [rust-native-gateway](./2026-07-29-rust-native-gateway.md)).
 4. Whether request timeouts and same-target retry limits are owned here per provider or by the retry policy in [rust-native-gateway](./2026-07-29-rust-native-gateway.md).
-5. Whether `/v1/completions` and `/v1/embeddings` extend the `Provider` trait or use separate traits.
-6. The Anthropic `max_tokens` default: a fixed gateway default, a per-model configured value, or required from the caller.
+5. The Anthropic `max_tokens` default: a fixed gateway default, a per-model configured value, or required from the caller.
