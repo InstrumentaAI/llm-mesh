@@ -4,7 +4,7 @@ Python SDK for interacting with the llm-mesh LLM gateway.
 
 ## Overview
 
-Provides both synchronous and asynchronous clients with support for streaming responses via SSE.
+Provides one client for buffered and streaming responses via SSE.
 
 ## Structure
 
@@ -48,23 +48,9 @@ client.models()
 client.decision(...)
 ```
 
-The asynchronous client exposes the same methods:
-
-```python
-from llm_mesh import AsyncLLMMesh
-
-client = AsyncLLMMesh(
-    api_key="llm-mesh-api-key",
-    base_url="http://localhost:8080",
-)
-
-response = await client.chat_completion(
-    model="gpt-4o",
-    messages=[{"role": "user", "content": "Hello"}],
-)
-```
-
-Streaming uses the same request method with `stream=True`:
+Streaming uses the same client and request method with `stream=True`. It returns
+an iterator that keeps the HTTP connection open until the stream completes or
+the caller closes it:
 
 ```python
 stream = client.chat_completion(
@@ -82,7 +68,7 @@ permissions, quotas, and provider selection are enforced by the gateway.
 
 ## Features
 
-- Synchronous and asynchronous clients
+- One client for buffered and streaming requests
 - SSE streaming support
 - Type hints and full IDE support
 - OpenAI-compatible API
