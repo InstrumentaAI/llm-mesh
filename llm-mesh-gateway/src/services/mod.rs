@@ -22,8 +22,8 @@ pub use budget::{
 };
 pub use model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
-    ModelCatalogSnapshotError, ModelCatalogSnapshotPublisher, RawModelCatalogRecord,
-    RawModelCatalogSnapshot, build_model_catalog_snapshot,
+    ModelCatalogSnapshotError, ModelCatalogSnapshotPublisher, ModelType, RawModelCatalogRecord,
+    RawModelCatalogSnapshot, UnknownModelType, build_model_catalog_snapshot,
 };
 pub use policy::{
     ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel, default_policy_service,

@@ -6,7 +6,7 @@ use thiserror::Error;
 use crate::providers::ProviderId;
 
 /// A concrete provider and model an alias or raw name resolves to.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct RouteTarget {
     pub provider: ProviderId,
     pub provider_model: String,

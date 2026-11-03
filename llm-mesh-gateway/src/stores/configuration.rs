@@ -21,6 +21,7 @@ pub struct StoredClientAuthenticationRecord {
 pub struct StoredModelCatalogRecord {
     pub model_name: String,
     pub provider_type: String,
+    pub model_type: String,
 }
 
 /// Client token-quota policy retrieved from durable storage.

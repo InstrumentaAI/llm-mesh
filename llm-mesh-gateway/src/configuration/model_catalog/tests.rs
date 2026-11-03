@@ -37,6 +37,7 @@ async fn store_backed_source_maps_catalog_records() {
         StoredModelCatalogRecord {
             model_name: "gpt-4o".to_owned(),
             provider_type: "openai".to_owned(),
+            model_type: "chat".to_owned(),
         },
     ])));
 
@@ -48,6 +49,7 @@ async fn store_backed_source_maps_catalog_records() {
             model: "gpt-4o".to_owned(),
             provider: "openai".to_owned(),
             provider_model: "gpt-4o".to_owned(),
+            model_type: "chat".to_owned(),
         }]
     );
 }

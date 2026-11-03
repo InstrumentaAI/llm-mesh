@@ -20,8 +20,8 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-        ModelRoutingPolicyService, ModelRoutingSnapshot, QuotaContext, RouteTarget, UsageError,
-        UsageService,
+        ModelRoutingPolicyService, ModelRoutingSnapshot, ModelType, QuotaContext, RouteTarget,
+        UsageError, UsageService,
     },
 };
 use serde_json::json;
@@ -230,6 +230,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
             provider: ProviderId::OpenAi,
             provider_model: "gpt-4o-mini".to_owned(),
         },
+        ModelType::Chat,
     )]);
     let policy_service = ModelRoutingPolicyService::new(
         Arc::new(InMemoryModelRoutingProvider::new(

@@ -8,9 +8,9 @@ use llm_mesh_gateway::{
     },
     services::{
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshotError,
-        ModelRoutingPolicyService, ModelRoutingSnapshotError, PolicyService, RawModelCatalogRecord,
-        RawModelCatalogSnapshot, RawModelRoutingRecord, RawModelRoutingSnapshot,
-        build_model_catalog_snapshot, build_model_routing_snapshot,
+        ModelRoutingPolicyService, ModelRoutingSnapshotError, ModelType, PolicyService,
+        RawModelCatalogRecord, RawModelCatalogSnapshot, RawModelRoutingRecord,
+        RawModelRoutingSnapshot, build_model_catalog_snapshot, build_model_routing_snapshot,
     },
 };
 
@@ -52,6 +52,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "gpt-4o".to_owned(),
+                model_type: "chat".to_owned(),
             }],
         })),
         models.clone(),
@@ -102,11 +103,13 @@ fn model_catalog_builder_rejects_duplicate_models() {
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
+                model_type: "chat".to_owned(),
             },
             RawModelCatalogRecord {
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),
+                model_type: "chat".to_owned(),
             },
         ],
     })
@@ -117,6 +120,77 @@ fn model_catalog_builder_rejects_duplicate_models() {
         error,
         ModelCatalogSnapshotError::DuplicateModel {
             model: "gpt-4o".to_owned()
+        }
+    );
+}
+
+#[test]
+fn model_catalog_builder_rejects_unsupported_model_types() {
+    let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
+        models: vec![RawModelCatalogRecord {
+            model: "gpt-4o".to_owned(),
+            provider: "openai".to_owned(),
+            provider_model: "gpt-4o".to_owned(),
+            model_type: "completion".to_owned(),
+        }],
+    })
+    .err()
+    .unwrap();
+
+    assert_eq!(
+        error,
+        ModelCatalogSnapshotError::UnsupportedModelType {
+            model: "gpt-4o".to_owned(),
+            model_type: "completion".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn model_catalog_builder_normalizes_model_type_case_and_whitespace() {
+    let snapshot = build_model_catalog_snapshot(RawModelCatalogSnapshot {
+        models: vec![RawModelCatalogRecord {
+            model: "gpt-4o".to_owned(),
+            provider: "openai".to_owned(),
+            provider_model: "gpt-4o".to_owned(),
+            model_type: " Chat ".to_owned(),
+        }],
+    })
+    .unwrap();
+
+    let target = snapshot.target_for_model("gpt-4o").unwrap();
+    assert_eq!(
+        snapshot.model_type_for_target(target),
+        Some(ModelType::Chat)
+    );
+}
+
+#[test]
+fn model_catalog_builder_rejects_a_target_with_two_model_types() {
+    let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
+        models: vec![
+            RawModelCatalogRecord {
+                model: "a".to_owned(),
+                provider: "openai".to_owned(),
+                provider_model: "x".to_owned(),
+                model_type: "chat".to_owned(),
+            },
+            RawModelCatalogRecord {
+                model: "b".to_owned(),
+                provider: "openai".to_owned(),
+                provider_model: "x".to_owned(),
+                model_type: "embedding".to_owned(),
+            },
+        ],
+    })
+    .err()
+    .unwrap();
+
+    assert_eq!(
+        error,
+        ModelCatalogSnapshotError::ConflictingModelType {
+            model: "b".to_owned(),
+            provider_model: "x".to_owned(),
         }
     );
 }
