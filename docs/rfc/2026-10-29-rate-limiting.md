@@ -135,7 +135,9 @@ The check runs after routing and before the provider call. Routing resolves the 
 
 [Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) places the rate limit before routing. That order cannot match policies by model, so this RFC moves the check after routing.
 
-Each handler that routes a request calls the check, as chat and responses call the budget check. When a request lists `model_fallbacks`, only the primary model is checked, because the gateway does not retry on fallbacks yet. `/v1/models` does not route a request and is not rate-limited.
+Each handler that routes a request calls the check, as chat and responses call the budget check. `/v1/models` does not route a request and is not rate-limited.
+
+Policies with no model are checked once per request. Policies with a model are checked before each attempt, against the model that attempt calls. A fallback is tried only when the attempt before it fails, so its policies are checked only then. A failed attempt stays counted, because the provider received it. A model at its limit is skipped like a failed attempt, and the request is rejected with `429` only when every model in the request is at its limit.
 
 ### 3.5 Admission
 
@@ -184,6 +186,14 @@ A rejected request returns `429 Too Many Requests`:
 ### 3.7 Redis unavailable
 
 If a script fails with a connection error or timeout, the request is rejected with `503 Service Unavailable`. If step 1 had already increased counters, the gateway runs the step 4 undo. If the undo also fails, the extra count remains until those windows end. This matches budget enforcement, which returns `503` when it cannot reach Redis.
+
+### 3.8 Phases
+
+**Phase 1: client policies.** Only policies with a `client_id` and no `model_id` are loaded, such as P1 and P2. All of a request's policies are in the client's slot, so admission is one call to the admission script, made once per request. Steps 3 and 4 of §3.5 do not run.
+
+**Phase 2: model and global policies.** Policies with a `model_id` and policies with no client, such as G, are loaded. This phase ships with fallback routing, because model policies are checked before each attempt (§3.4).
+
+Both phases use the same table and keys, so phase 2 needs no migration.
 
 ## 4. Drawbacks and Risks
 
