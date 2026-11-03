@@ -14,16 +14,22 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
-    "gpt-4o-mini" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+    targets_by_model: {
+        "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
+        "text-embedding-3-small" -> RouteTarget { provider: OpenAi, provider_model: "text-embedding-3-small" },
+    },
+    types_by_target: {
+        RouteTarget { OpenAi, "gpt-4o" } -> Chat,
+        RouteTarget { OpenAi, "text-embedding-3-small" } -> Embedding,
+    },
 }
 ```
 */
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     pub(super) targets_by_model: HashMap<String, RouteTarget>,
-    /// Keyed by target rather than name so an alias that points at a catalog model gets the
-    /// same type check as the raw name.
+    /// Keyed by target rather than name, so a later type check can look up an alias's resolved
+    /// target the same way as a raw name.
     pub(super) types_by_target: HashMap<RouteTarget, ModelType>,
 }
 
