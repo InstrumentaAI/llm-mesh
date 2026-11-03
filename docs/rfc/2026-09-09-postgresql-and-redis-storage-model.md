@@ -366,10 +366,11 @@ Braces around a client, policy, or request UUID provide a Redis Cluster hash tag
 #### Rate-limit counters
 
 ```text
-llm-mesh:rate-limit:{policy_uuid}:{window_id}
+llm-mesh:rate-limit:{client:<client_uuid>}:<policy_uuid>:<window_id>
+llm-mesh:rate-limit:{global}:<policy_uuid>:<window_id>
 ```
 
-Each value is an integer counter for the metric declared by its `rate_limit_policies` row, such as requests or tokens. The policy determines whether the counter is client-specific or global, its limit, and its window duration. Keying by policy UUID supports multiple policies for the same client and policies with different windows without collisions.
+Each value is an integer count of requests. Token usage is tracked by budget enforcement, not by rate limits. The policy determines whether the counter is client-specific or global, its limit, and its window duration. Keying by policy UUID supports multiple policies for the same client and policies with different windows without collisions. All counters of one client share a hash tag, and all global counters share another, so each group is checked and incremented atomically; see [Rate Limiting](./2026-10-29-rate-limiting.md).
 
 `window_id` identifies the current fixed window using an unambiguous UTC value derived from `window_seconds`. The key's TTL is the remaining policy window. Counter increment and expiry initialization must be atomic.
 
