@@ -29,7 +29,7 @@ Core gateway service built with Rust and Axum. Handles routing, middleware, budg
 [Read more →](./llm-mesh-gateway/README.md)
 
 ### llm-mesh-sdk
-Client SDKs in multiple languages for interacting with the llm-mesh gateway. Currently supports Python (sync + async).
+Client SDKs in multiple languages for interacting with the llm-mesh gateway. Python support is currently being developed.
 
 [Read more →](./llm-mesh-sdk/README.md)
 

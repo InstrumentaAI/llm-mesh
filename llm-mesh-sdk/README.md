@@ -23,7 +23,7 @@ llm-mesh-sdk/
 ## Available SDKs
 
 ### Python
-Synchronous and asynchronous clients with full streaming support.
+A single client for buffered and streaming requests.
 
 [Read more →](./python/README.md)
 
