@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::services::{
     BudgetPolicyPublicationError, BudgetPolicySnapshotError, ClientIdentitySnapshotError,
-    ModelCatalogSnapshotError, ModelRoutingSnapshotError,
+    ModelCatalogSnapshotError, ModelRoutingSnapshotError, RateLimitPolicySnapshotError,
 };
 use crate::stores::ConfigurationStoreError;
 
@@ -95,6 +95,8 @@ pub enum ConfigurationLoaderError {
     InvalidBudgetPolicySnapshot(#[from] BudgetPolicySnapshotError),
     #[error(transparent)]
     BudgetPolicyPublication(#[from] BudgetPolicyPublicationError),
+    #[error("loaded rate-limit policy configuration is invalid: {0}")]
+    InvalidRateLimitPolicySnapshot(#[from] RateLimitPolicySnapshotError),
 }
 
 /** Failures produced while constructing the configuration manager. */

@@ -71,6 +71,9 @@ fn loaded_configuration() -> ConfigurationSnapshotProviders {
     configuration.model_routing().replace(Default::default());
     configuration.model_catalog().replace(Default::default());
     configuration
+        .rate_limit_policies()
+        .replace(Default::default());
+    configuration
 }
 
 /// Verifies that a running gateway reports process liveness.
@@ -126,6 +129,11 @@ fn configuration_readiness_tracks_initial_provider_publications() {
     assert!(!configuration.is_ready());
 
     configuration.model_catalog().replace(Default::default());
+    assert!(!configuration.is_ready());
+
+    configuration
+        .rate_limit_policies()
+        .replace(Default::default());
     assert!(configuration.is_ready());
 
     configuration

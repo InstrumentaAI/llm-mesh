@@ -7,6 +7,7 @@ use super::*;
 use crate::services::{BudgetPolicyPublicationError, BudgetPolicySnapshot};
 use crate::stores::{
     ConfigurationStoreError, StoredClientAuthenticationRecord, StoredModelCatalogRecord,
+    StoredRateLimitPolicyRecord,
 };
 
 struct StaticConfigurationStore(Vec<StoredBudgetPolicyRecord>);
@@ -29,6 +30,12 @@ impl ConfigurationStore for StaticConfigurationStore {
         &self,
     ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError> {
         Ok(self.0.clone())
+    }
+
+    async fn load_rate_limit_policies(
+        &self,
+    ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
     }
 }
 

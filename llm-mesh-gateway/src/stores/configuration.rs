@@ -33,6 +33,15 @@ pub struct StoredBudgetPolicyRecord {
     pub enabled: bool,
 }
 
+/// Enabled client-wide rate-limit policy retrieved from durable storage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredRateLimitPolicyRecord {
+    pub id: Uuid,
+    pub client_id: Uuid,
+    pub limit_value: i64,
+    pub window_seconds: i32,
+}
+
 /// Backend-independent failures returned by durable configuration storage.
 #[derive(Debug, Error)]
 pub enum ConfigurationStoreError {
@@ -118,4 +127,8 @@ pub trait ConfigurationStore: Send + Sync {
     async fn load_budget_policies(
         &self,
     ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError>;
+
+    async fn load_rate_limit_policies(
+        &self,
+    ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError>;
 }
