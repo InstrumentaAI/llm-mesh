@@ -7,8 +7,8 @@ use futures_util::{StreamExt, stream};
 use llm_mesh_gateway::{
     api::v1::models::{
         ChatCompletionChunk, ChatCompletionChunkChoice, ChatCompletionRequest,
-        ChatCompletionResponse, EmbeddingRequest, EmbeddingResponse, ModelResponse,
-        ResponseRequest,
+        ChatCompletionResponse, DecisionRequest, DecisionResponse, EmbeddingRequest,
+        EmbeddingResponse, ModelResponse, ResponseRequest,
     },
     app_state::AppState,
     providers::{
@@ -128,6 +128,13 @@ impl Provider for TestProvider {
             Ok(ChatCompletionStreamEvent::Done),
         ])
         .boxed())
+    }
+
+    async fn decision(
+        &self,
+        _request: &DecisionRequest,
+    ) -> Result<DecisionResponse, ProviderError> {
+        unreachable!("chat completion tests never dispatch a decision request")
     }
 
     async fn embedding(
