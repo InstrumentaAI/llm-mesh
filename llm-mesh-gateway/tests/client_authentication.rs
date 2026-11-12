@@ -202,7 +202,6 @@ async fn protects_every_registered_v1_route() {
     let routes = [
         ("POST", "/v1/chat/completions"),
         ("POST", "/v1/responses"),
-        ("POST", "/v1/completions"),
         ("POST", "/v1/embeddings"),
         ("GET", "/v1/models"),
     ];
@@ -218,6 +217,21 @@ async fn protects_every_registered_v1_route() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
         assert_eq!(response.headers()["www-authenticate"], "Bearer");
     }
+}
+
+#[tokio::test]
+async fn legacy_completion_route_is_not_registered() {
+    let application = app(Arc::new(authentication_service(
+        VALID_API_KEY,
+        client(ClientStatus::Active),
+    )));
+    let request = Request::post("/v1/completions")
+        .body(Body::empty())
+        .unwrap();
+
+    let response = application.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
