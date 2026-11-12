@@ -272,6 +272,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o-mini".to_owned(),
             },
+            1_789_156_800,
         ),
         (
             "text-embedding-3-small".to_owned(),
@@ -279,6 +280,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
                 provider: ProviderId::OpenAi,
                 provider_model: "text-embedding-3-small".to_owned(),
             },
+            1_789_156_800,
         ),
     ]);
     let policy_service = ModelRoutingPolicyService::new(
