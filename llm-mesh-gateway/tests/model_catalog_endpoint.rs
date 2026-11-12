@@ -14,7 +14,7 @@ use llm_mesh_gateway::{
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
         ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
-        RequestLimitService, RouteTarget,
+        RouteTarget, UsageLimitService,
     },
 };
 use tower::ServiceExt;
@@ -22,10 +22,10 @@ use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_model_catalog_key";
 
-struct TestRequestLimitService;
+struct TestUsageLimitService;
 
 #[async_trait]
-impl RequestLimitService for TestRequestLimitService {
+impl UsageLimitService for TestUsageLimitService {
     async fn validate_limits(
         &self,
         _client_id: Uuid,
@@ -69,7 +69,7 @@ fn test_app(models: ModelCatalogSnapshot) -> axum::Router {
     let state = AppState::new(
         Arc::new(authentication_service),
         Arc::new(policy_service),
-        Arc::new(TestRequestLimitService),
+        Arc::new(TestUsageLimitService),
         Arc::new(ProviderRegistry::default()),
     );
 
