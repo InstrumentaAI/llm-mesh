@@ -45,7 +45,7 @@ async fn create(
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
     let limit_context = state
-        .request_limit_service()
+        .usage_limit_service()
         .validate_limits(client.id)
         .await?;
     if request.stream.unwrap_or(false) {
@@ -65,7 +65,7 @@ async fn create(
             .total_tokens()
             .ok_or(RequestLimitError::MissingUsage)?;
         state
-            .request_limit_service()
+            .usage_limit_service()
             .update_usage(&limit_context, total_tokens)
             .await?;
     }
@@ -89,7 +89,7 @@ fn streaming_response(
                     if let Some(limit_context) = limit_context.as_ref()
                         && let Some(total_tokens) = event.total_tokens
                         && let Err(error) = state
-                            .request_limit_service()
+                            .usage_limit_service()
                             .update_usage(limit_context, total_tokens)
                             .await
                     {

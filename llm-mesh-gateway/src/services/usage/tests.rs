@@ -4,9 +4,9 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::{
-    ds::{DefaultRequestLimitService, RequestLimitContext, RequestLimitError},
+    ds::{DefaultUsageLimitService, RequestLimitContext, RequestLimitError},
     service::quota_window,
-    utils::RequestLimitService,
+    utils::UsageLimitService,
 };
 use crate::stores::{RuntimeBudgetPolicy, UsageStore, UsageStoreError};
 
@@ -91,7 +91,7 @@ fn policy(quota: u64) -> RuntimeBudgetPolicy {
 #[tokio::test]
 async fn client_without_a_policy_has_no_quota_context() {
     let store = Arc::new(RecordingUsageStore::default());
-    let service = DefaultRequestLimitService::new(store);
+    let service = DefaultUsageLimitService::new(store);
 
     assert_eq!(
         service.validate_limits(Uuid::from_u128(1)).await.unwrap(),
@@ -110,7 +110,7 @@ async fn validates_usage_below_the_quota() {
         .current
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = 99;
-    let service = DefaultRequestLimitService::new(store);
+    let service = DefaultUsageLimitService::new(store);
 
     assert_eq!(
         service.validate_limits(Uuid::from_u128(1)).await.unwrap(),
@@ -132,7 +132,7 @@ async fn rejects_usage_at_the_quota() {
         .current
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = 100;
-    let service = DefaultRequestLimitService::new(store);
+    let service = DefaultUsageLimitService::new(store);
 
     assert!(matches!(
         service.validate_limits(Uuid::from_u128(1)).await,
@@ -146,7 +146,7 @@ async fn rejects_usage_at_the_quota() {
 #[tokio::test]
 async fn rate_limit_placeholder_returns_not_implemented() {
     let store = Arc::new(RecordingUsageStore::default());
-    let service = DefaultRequestLimitService::new(store);
+    let service = DefaultUsageLimitService::new(store);
 
     assert!(matches!(
         service.validate_rate_limit(Uuid::from_u128(1)).await,
@@ -157,7 +157,7 @@ async fn rate_limit_placeholder_returns_not_implemented() {
 #[tokio::test]
 async fn updates_the_current_window_with_actual_tokens() {
     let store = Arc::new(RecordingUsageStore::default());
-    let service = DefaultRequestLimitService::new(store.clone());
+    let service = DefaultUsageLimitService::new(store.clone());
 
     service
         .update_usage(

@@ -16,7 +16,7 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, RequestLimitContext,
-        RequestLimitError, RequestLimitService, default_policy_service,
+        RequestLimitError, UsageLimitService, default_policy_service,
     },
 };
 use serde_json::Value;
@@ -26,10 +26,10 @@ use uuid::Uuid;
 const VALID_API_KEY: &str = "llm_mesh_valid_test_key";
 const CLIENT_ID: Uuid = Uuid::from_u128(1);
 
-struct TestRequestLimitService;
+struct TestUsageLimitService;
 
 #[async_trait]
-impl RequestLimitService for TestRequestLimitService {
+impl UsageLimitService for TestUsageLimitService {
     async fn validate_limits(
         &self,
         _client_id: Uuid,
@@ -73,7 +73,7 @@ fn app(authentication_service: Arc<dyn AuthenticationService>) -> axum::Router {
     router(AppState::new(
         authentication_service,
         default_policy_service(),
-        Arc::new(TestRequestLimitService),
+        Arc::new(TestUsageLimitService),
         Arc::new(ProviderRegistry::default()),
     ))
 }

@@ -10,17 +10,17 @@ use llm_mesh_gateway::{
     providers::ProviderRegistry,
     routes::router,
     services::{
-        RequestLimitContext, RequestLimitError, RequestLimitService,
-        default_authentication_service, default_policy_service,
+        RequestLimitContext, RequestLimitError, UsageLimitService, default_authentication_service,
+        default_policy_service,
     },
 };
 use tower::ServiceExt;
 use uuid::Uuid;
 
-struct TestRequestLimitService;
+struct TestUsageLimitService;
 
 #[async_trait]
-impl RequestLimitService for TestRequestLimitService {
+impl UsageLimitService for TestUsageLimitService {
     async fn validate_limits(
         &self,
         _client_id: Uuid,
@@ -41,10 +41,10 @@ impl RequestLimitService for TestRequestLimitService {
     }
 }
 
-struct UnavailableRequestLimitService;
+struct UnavailableUsageLimitService;
 
 #[async_trait]
-impl RequestLimitService for UnavailableRequestLimitService {
+impl UsageLimitService for UnavailableUsageLimitService {
     async fn validate_limits(
         &self,
         _client_id: Uuid,
@@ -71,7 +71,7 @@ fn test_app_state() -> AppState {
     AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        Arc::new(TestRequestLimitService),
+        Arc::new(TestUsageLimitService),
         Arc::new(ProviderRegistry::default()),
     )
 }
@@ -154,7 +154,7 @@ async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable()
     let state = AppState::new(
         default_authentication_service(),
         default_policy_service(),
-        Arc::new(UnavailableRequestLimitService),
+        Arc::new(UnavailableUsageLimitService),
         Arc::new(ProviderRegistry::default()),
     )
     .with_configuration_snapshot_providers(loaded_configuration());

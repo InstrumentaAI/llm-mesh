@@ -34,5 +34,5 @@ pub use routing::{
     RawModelRoutingSnapshot, RouteTarget, build_model_routing_snapshot,
 };
 pub use usage::{
-    RequestLimitContext, RequestLimitError, RequestLimitService, default_request_limit_service,
+    RequestLimitContext, RequestLimitError, UsageLimitService, default_usage_limit_service,
 };

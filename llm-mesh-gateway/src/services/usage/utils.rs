@@ -5,7 +5,7 @@ use super::ds::{RequestLimitContext, RequestLimitError};
 
 /// Defines how the gateway admits requests and records their resulting usage.
 #[async_trait]
-pub trait RequestLimitService: Send + Sync {
+pub trait UsageLimitService: Send + Sync {
     /// Validates every implemented request limit before a provider call.
     async fn validate_limits(
         &self,

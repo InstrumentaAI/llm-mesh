@@ -6,13 +6,13 @@ use std::{
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use super::ds::{DefaultRequestLimitService, RequestLimitContext, RequestLimitError};
-use super::utils::RequestLimitService;
+use super::ds::{DefaultUsageLimitService, RequestLimitContext, RequestLimitError};
+use super::utils::UsageLimitService;
 use crate::stores::UsageStore;
 
 const SECONDS_PER_HOUR: u64 = 60 * 60;
 
-impl DefaultRequestLimitService {
+impl DefaultUsageLimitService {
     /// Creates a request-limit service backed by the provided usage store.
     pub fn new(store: Arc<dyn UsageStore>) -> Self {
         Self { store }
@@ -20,7 +20,7 @@ impl DefaultRequestLimitService {
 }
 
 #[async_trait]
-impl RequestLimitService for DefaultRequestLimitService {
+impl UsageLimitService for DefaultUsageLimitService {
     async fn validate_limits(
         &self,
         client_id: Uuid,
@@ -117,6 +117,6 @@ fn store_unavailable(error: impl ToString) -> RequestLimitError {
 }
 
 /// Creates a request-limit service backed by the provided usage store.
-pub fn default_request_limit_service(store: Arc<dyn UsageStore>) -> Arc<dyn RequestLimitService> {
-    Arc::new(DefaultRequestLimitService::new(store))
+pub fn default_usage_limit_service(store: Arc<dyn UsageStore>) -> Arc<dyn UsageLimitService> {
+    Arc::new(DefaultUsageLimitService::new(store))
 }

@@ -10,7 +10,7 @@ pub async fn ready(State(state): State<AppState>) -> StatusCode {
         return StatusCode::SERVICE_UNAVAILABLE;
     }
 
-    match state.request_limit_service().check_readiness().await {
+    match state.usage_limit_service().check_readiness().await {
         Ok(()) => StatusCode::OK,
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,
     }

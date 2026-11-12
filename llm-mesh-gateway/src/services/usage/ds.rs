@@ -27,6 +27,6 @@ pub enum RequestLimitError {
 }
 
 /// Coordinates request admission and usage accounting independently of storage.
-pub struct DefaultRequestLimitService {
+pub struct DefaultUsageLimitService {
     pub(super) store: Arc<dyn UsageStore>,
 }

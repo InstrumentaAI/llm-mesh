@@ -21,7 +21,7 @@ use llm_mesh_gateway::{
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
         ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
-        RequestLimitService, RouteTarget,
+        RouteTarget, UsageLimitService,
     },
 };
 use serde_json::json;
@@ -34,12 +34,12 @@ use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 
-struct TestRequestLimitService {
+struct TestUsageLimitService {
     tracked_tokens: Arc<AtomicU64>,
 }
 
 #[async_trait]
-impl RequestLimitService for TestRequestLimitService {
+impl UsageLimitService for TestUsageLimitService {
     async fn validate_limits(
         &self,
         _client_id: Uuid,
@@ -247,7 +247,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
     let state = AppState::new(
         Arc::new(ApiKeyAuthenticationService::new(identity_provider)),
         Arc::new(policy_service),
-        Arc::new(TestRequestLimitService {
+        Arc::new(TestUsageLimitService {
             tracked_tokens: Arc::clone(&tracked_tokens),
         }),
         providers,
