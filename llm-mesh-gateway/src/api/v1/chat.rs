@@ -107,7 +107,7 @@ fn streaming_response(
                             .update_usage(limit_context, total_tokens)
                             .await
                     {
-                        return Some(Ok::<Event, Infallible>(request_limit_error_event(error)));
+                        return Some(Ok::<Event, Infallible>(usage_error_event(error)));
                     }
                     return None;
                 }
@@ -142,12 +142,12 @@ fn stream_error_event(error: ProviderError) -> Event {
 }
 
 /// Builds an SSE error event when streamed usage cannot be recorded.
-fn request_limit_error_event(error: RequestLimitError) -> Event {
+fn usage_error_event(error: RequestLimitError) -> Event {
     Event::default().data(
         json!({
             "error": {
                 "message": error.to_string(),
-                "type": "request_limit_error",
+                "type": "usage_error",
                 "code": null,
             }
         })
