@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::ds::{ModelRoutingPolicyService, PolicyError, RoutedModel};
+use super::ds::{AvailableModel, ModelRoutingPolicyService, PolicyError, RoutedModel};
 use super::utils::PolicyService;
 use crate::services::model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
@@ -45,6 +45,19 @@ impl ModelRoutingPolicyService {
 
 #[async_trait]
 impl PolicyService for ModelRoutingPolicyService {
+    /// Returns the raw models currently published in the model catalog.
+    fn list_models(&self) -> Vec<AvailableModel> {
+        self.catalog_provider
+            .current_models()
+            .models()
+            .map(|(id, model)| AvailableModel {
+                id: id.to_owned(),
+                provider: model.provider(),
+                created_at: model.created_at(),
+            })
+            .collect()
+    }
+
     /**
     Resolves `model` and `model_fallbacks` to concrete provider targets.
 

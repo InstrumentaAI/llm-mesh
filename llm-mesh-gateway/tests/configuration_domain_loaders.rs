@@ -52,6 +52,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "gpt-4o".to_owned(),
+                created_at: 1_789_156_800,
             }],
         })),
         models.clone(),
@@ -102,11 +103,13 @@ fn model_catalog_builder_rejects_duplicate_models() {
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
+                created_at: 1_789_156_800,
             },
             RawModelCatalogRecord {
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),
+                created_at: 1_789_156_800,
             },
         ],
     })
