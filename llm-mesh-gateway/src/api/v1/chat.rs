@@ -37,11 +37,14 @@ async fn create(
 ) -> Result<Response, ApiError> {
     let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
     request.validate().map_err(ApiError::InvalidRequest)?;
+    let requested_model = request.model.clone();
 
     let routed = state
         .policy_service()
         .route_model(&request.model, &request.model_fallbacks)
         .await?;
+    // TODO(v2): Validate that the resolved model supports Chat Completions. V1 routes by model
+    // name without enforcing endpoint-specific model capabilities.
     request.model = routed.provider_model;
 
     // A routed provider with no adapter is a gateway misconfiguration, not a bad request.
@@ -59,11 +62,13 @@ async fn create(
             state,
             routed.provider,
             provider_stream,
+            requested_model,
             limit_context,
         ));
     }
 
-    let response = provider.chat_completion(&request).await?;
+    let mut response = provider.chat_completion(&request).await?;
+    response.model = requested_model;
 
     if let Some(limit_context) = limit_context {
         let total_tokens = response
@@ -82,14 +87,17 @@ fn streaming_response(
     state: AppState,
     provider: ProviderId,
     provider_stream: ChatCompletionEventStream,
+    requested_model: String,
     limit_context: Option<RequestLimitContext>,
 ) -> Response {
     let client_stream = provider_stream.filter_map(move |result| {
         let state = state.clone();
+        let requested_model = requested_model.clone();
         let limit_context = limit_context.clone();
         async move {
             let event = match result {
-                Ok(ChatCompletionStreamEvent::Delta(chunk)) => {
+                Ok(ChatCompletionStreamEvent::Delta(mut chunk)) => {
+                    chunk.model = requested_model;
                     match serde_json::to_string(&chunk) {
                         Ok(chunk) => Event::default().data(chunk),
                         Err(error) => stream_error_event(ProviderError::new(
