@@ -10,3 +10,5 @@ CREATE TABLE client_model_permissions (
         effect IN ('allow', 'deny')
     )
 );
+
+CREATE INDEX client_model_permissions_model_id_idx ON client_model_permissions(model_id);
