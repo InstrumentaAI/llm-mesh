@@ -41,6 +41,21 @@ impl RateLimitService for DefaultRateLimitService {
     }
 }
 
+/// Accepts every request. For tests and fixtures that do not exercise rate limiting.
+pub struct NoRateLimits;
+
+#[async_trait]
+impl RateLimitService for NoRateLimits {
+    async fn check(&self, _client_id: Uuid) -> Result<(), RateLimitError> {
+        Ok(())
+    }
+}
+
+/// Returns a rate-limit service that accepts every request.
+pub fn no_rate_limits() -> Arc<dyn RateLimitService> {
+    Arc::new(NoRateLimits)
+}
+
 /**
 Builds the counter for one policy's current fixed window (§3.2 and §3.3 of the RFC).
 

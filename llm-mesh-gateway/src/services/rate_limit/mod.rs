@@ -7,6 +7,7 @@ pub use ds::{
     RateLimitPolicySnapshot, RateLimitPolicySnapshotError, RawRateLimitPolicyRecord,
     RawRateLimitPolicySnapshot,
 };
+pub use service::no_rate_limits;
 pub use utils::{
     RateLimitPolicyProvider, RateLimitPolicySnapshotPublisher, RateLimitService,
     build_rate_limit_policy_snapshot,

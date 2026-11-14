@@ -47,10 +47,13 @@ async fn create(
         .provider(routed.provider)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
+    // Budget first: it only reads. The rate check counts the request, and a request the budget
+    // rejects must not count (rate-limiting RFC §2.2).
     let limit_context = state
         .usage_limit_service()
         .validate_limits(client.id)
         .await?;
+    state.rate_limit_service().check(client.id).await?;
     if request.stream.unwrap_or(false) {
         let provider_stream = provider.response_stream(&request).await?;
         return Ok(streaming_response(
