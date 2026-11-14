@@ -1,7 +1,8 @@
 use llm_mesh_gateway::providers::ProviderId;
 use llm_mesh_gateway::services::{
     InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
+    ModelRoutingPolicyService, ModelRoutingSnapshot, ModelType, PolicyError, PolicyService,
+    RouteTarget,
 };
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ fn target(provider_model: &str) -> RouteTarget {
 
 fn policy_service(
     aliases: impl IntoIterator<Item = (String, RouteTarget)>,
-    known_models: impl IntoIterator<Item = (String, RouteTarget)>,
+    known_models: impl IntoIterator<Item = (String, RouteTarget, ModelType)>,
 ) -> ModelRoutingPolicyService {
     ModelRoutingPolicyService::new(
         Arc::new(InMemoryModelRoutingProvider::new(
@@ -42,7 +43,10 @@ async fn resolves_a_configured_alias_to_its_target() {
 
 #[tokio::test]
 async fn resolves_a_known_raw_model_from_the_catalog() {
-    let policy = policy_service([], [("gpt-4o".to_owned(), target("gpt-4o"))]);
+    let policy = policy_service(
+        [],
+        [("gpt-4o".to_owned(), target("gpt-4o"), ModelType::Chat)],
+    );
 
     let routed = policy.route_model("gpt-4o", &[]).await.unwrap();
 
@@ -61,7 +65,10 @@ async fn rejects_an_unknown_model() {
 
 #[tokio::test]
 async fn rejects_an_unknown_model_in_fallbacks() {
-    let policy = policy_service([], [("gpt-4o".to_owned(), target("gpt-4o"))]);
+    let policy = policy_service(
+        [],
+        [("gpt-4o".to_owned(), target("gpt-4o"), ModelType::Chat)],
+    );
 
     let error = policy
         .route_model("gpt-4o", &fallbacks(&["made-up-model"]))
@@ -76,8 +83,12 @@ async fn resolves_model_fallbacks_in_order_without_executing_them() {
     let policy = policy_service(
         [("openai-small".to_owned(), target("gpt-4o-mini"))],
         [
-            ("gpt-4o".to_owned(), target("gpt-4o")),
-            ("claude-3-5-haiku".to_owned(), target("claude-3-5-haiku")),
+            ("gpt-4o".to_owned(), target("gpt-4o"), ModelType::Chat),
+            (
+                "claude-3-5-haiku".to_owned(),
+                target("claude-3-5-haiku"),
+                ModelType::Chat,
+            ),
         ],
     );
 

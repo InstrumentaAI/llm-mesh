@@ -44,6 +44,7 @@ impl ModelCatalogSource for StoreBackedModelCatalogSource {
                 model: record.model_name.clone(),
                 provider: record.provider_type,
                 provider_model: record.model_name,
+                model_type: record.model_type,
             })
             .collect();
 

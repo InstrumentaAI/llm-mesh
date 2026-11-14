@@ -7,8 +7,8 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
         InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
-        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
-        RouteTarget,
+        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, ModelType,
+        PolicyService, RouteTarget,
     },
 };
 use uuid::Uuid;
@@ -63,7 +63,11 @@ async fn replacing_routing_does_not_replace_the_model_catalog() {
         ModelRoutingSnapshot::default(),
     ));
     let models = Arc::new(InMemoryModelCatalogProvider::new(
-        ModelCatalogSnapshot::new([("openai-small".to_owned(), target("openai-small"))]),
+        ModelCatalogSnapshot::new([(
+            "openai-small".to_owned(),
+            target("openai-small"),
+            ModelType::Chat,
+        )]),
     ));
     let policy_service = ModelRoutingPolicyService::new(routes.clone(), models);
 

@@ -14,14 +14,30 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
-    "gpt-4o-mini" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+    targets_by_model: {
+        "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
+        "text-embedding-3-small" -> RouteTarget { provider: OpenAi, provider_model: "text-embedding-3-small" },
+    },
+    types_by_target: {
+        RouteTarget { OpenAi, "gpt-4o" } -> Chat,
+        RouteTarget { OpenAi, "text-embedding-3-small" } -> Embedding,
+    },
 }
 ```
 */
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     pub(super) targets_by_model: HashMap<String, RouteTarget>,
+    /// Keyed by target rather than name, so a later type check can look up an alias's resolved
+    /// target the same way as a raw name.
+    pub(super) types_by_target: HashMap<RouteTarget, ModelType>,
+}
+
+/// The kind of request a catalog model serves, loaded from `models.model_type`.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ModelType {
+    Chat,
+    Embedding,
 }
 
 /// Unvalidated model-catalog entry loaded through a configuration source.
@@ -30,6 +46,7 @@ pub struct RawModelCatalogRecord {
     pub model: String,
     pub provider: String,
     pub provider_model: String,
+    pub model_type: String,
 }
 
 /// Complete unvalidated model catalog loaded by one worker cycle.
@@ -49,7 +66,19 @@ pub enum ModelCatalogSnapshotError {
     UnsupportedProvider { model: String, provider: String },
     #[error("model '{model}' appears more than once")]
     DuplicateModel { model: String },
+    #[error("model '{model}' has unsupported model type '{model_type}'")]
+    UnsupportedModelType { model: String, model_type: String },
+    #[error("model '{model}' gives provider model '{provider_model}' a second model type")]
+    ConflictingModelType {
+        model: String,
+        provider_model: String,
+    },
 }
+
+/// Failure returned when configuration names a model type the gateway does not know.
+#[derive(Debug, Error, Eq, PartialEq)]
+#[error("unknown model type '{0}'")]
+pub struct UnknownModelType(pub String);
 
 /**
 In-process snapshot provider used until the configuration worker is added.
