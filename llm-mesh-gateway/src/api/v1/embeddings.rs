@@ -22,6 +22,7 @@ async fn create(
 ) -> Result<Response, ApiError> {
     let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
     request.validate().map_err(ApiError::InvalidRequest)?;
+    let requested_model = request.model.clone();
 
     let routed = state
         .policy_service()
@@ -37,7 +38,8 @@ async fn create(
         .usage_limit_service()
         .validate_limits(client.id)
         .await?;
-    let response = provider.embedding(&request).await?;
+    let mut response = provider.embedding(&request).await?;
+    response.model = requested_model;
 
     if let Some(limit_context) = limit_context {
         state

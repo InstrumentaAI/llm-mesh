@@ -33,6 +33,7 @@ async fn create(
 ) -> Result<Response, ApiError> {
     let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
     request.validate().map_err(ApiError::InvalidRequest)?;
+    let requested_model = request.model.clone();
 
     let routed = state
         .policy_service()
@@ -54,11 +55,13 @@ async fn create(
             state,
             routed.provider,
             provider_stream,
+            requested_model,
             limit_context,
         ));
     }
 
-    let response = provider.response(&request).await?;
+    let mut response = provider.response(&request).await?;
+    response.model = requested_model;
 
     if let Some(limit_context) = limit_context {
         let total_tokens = response
@@ -78,10 +81,12 @@ fn streaming_response(
     state: AppState,
     provider: ProviderId,
     provider_stream: ResponseEventStream,
+    requested_model: String,
     limit_context: Option<RequestLimitContext>,
 ) -> Response {
     let client_stream = provider_stream.then(move |result| {
         let state = state.clone();
+        let requested_model = requested_model.clone();
         let limit_context = limit_context.clone();
         async move {
             let event = match result {
@@ -99,7 +104,7 @@ fn streaming_response(
                         ));
                     }
 
-                    match client_event(provider, event.event) {
+                    match client_event(provider, event.event, &requested_model) {
                         Ok(event) => event,
                         Err(error) => response_stream_error_event(error.message, None),
                     }
@@ -124,7 +129,15 @@ fn streaming_response(
 }
 
 /// Builds the client SSE event from the provider's native Responses API JSON event.
-fn client_event(provider: ProviderId, event: Value) -> Result<Event, ProviderError> {
+fn client_event(
+    provider: ProviderId,
+    mut event: Value,
+    requested_model: &str,
+) -> Result<Event, ProviderError> {
+    if let Some(model) = event.pointer_mut("/response/model") {
+        *model = Value::String(requested_model.to_owned());
+    }
+
     let event_type = event
         .get("type")
         .and_then(Value::as_str)

@@ -283,10 +283,24 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
             1_789_156_800,
         ),
     ]);
+    let model_routes = ModelRoutingSnapshot::new([
+        (
+            "generation-default".to_owned(),
+            RouteTarget {
+                provider: ProviderId::OpenAi,
+                provider_model: "gpt-4o-mini".to_owned(),
+            },
+        ),
+        (
+            "embed-default".to_owned(),
+            RouteTarget {
+                provider: ProviderId::OpenAi,
+                provider_model: "text-embedding-3-small".to_owned(),
+            },
+        ),
+    ]);
     let policy_service = ModelRoutingPolicyService::new(
-        Arc::new(InMemoryModelRoutingProvider::new(
-            ModelRoutingSnapshot::default(),
-        )),
+        Arc::new(InMemoryModelRoutingProvider::new(model_routes)),
         Arc::new(InMemoryModelCatalogProvider::new(known_models)),
     );
     let state = AppState::new(
@@ -309,7 +323,7 @@ async fn returns_provider_response() {
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
         .body(Body::from(
             json!({
-                "model": "gpt-4o-mini",
+                "model": "generation-default",
                 "messages": [{"role": "user", "content": "hello"}]
             })
             .to_string(),
@@ -322,7 +336,7 @@ async fn returns_provider_response() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "chat.completion");
-    assert_eq!(body["model"], "gpt-4o-mini");
+    assert_eq!(body["model"], "generation-default");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
 }
 
@@ -334,7 +348,7 @@ async fn returns_embedding_response_and_tracks_usage() {
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
         .body(Body::from(
             json!({
-                "model": "text-embedding-3-small",
+                "model": "embed-default",
                 "input": "hello"
             })
             .to_string(),
@@ -348,7 +362,7 @@ async fn returns_embedding_response_and_tracks_usage() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "list");
-    assert_eq!(body["model"], "text-embedding-3-small");
+    assert_eq!(body["model"], "embed-default");
     assert_eq!(body["data"][0]["embedding"], json!([0.1, -0.2, 0.3]));
     assert_eq!(body["usage"]["total_tokens"], 2);
 }
@@ -451,7 +465,7 @@ async fn returns_buffered_model_response() {
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
         .body(Body::from(
             json!({
-                "model": "gpt-4o-mini",
+                "model": "generation-default",
                 "input": "hello"
             })
             .to_string(),
@@ -465,7 +479,7 @@ async fn returns_buffered_model_response() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "response");
-    assert_eq!(body["model"], "gpt-4o-mini");
+    assert_eq!(body["model"], "generation-default");
     assert_eq!(body["output"][0]["content"][0]["text"], "hello");
 }
 
@@ -477,7 +491,7 @@ async fn returns_native_response_stream_as_sse_and_tracks_usage() {
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
         .body(Body::from(
             json!({
-                "model": "gpt-4o-mini",
+                "model": "generation-default",
                 "input": "hello",
                 "stream": true
             })
@@ -495,6 +509,8 @@ async fn returns_native_response_stream_as_sse_and_tracks_usage() {
     assert!(body.contains("event: response.output_text.delta"));
     assert!(body.contains("\"delta\":\"hello\""));
     assert!(body.contains("event: response.completed"));
+    assert!(body.contains("\"model\":\"generation-default\""));
+    assert!(!body.contains("\"model\":\"gpt-4o-mini\""));
     assert!(!body.contains("[DONE]"));
     assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
 }
@@ -507,7 +523,7 @@ async fn returns_provider_stream_as_sse_and_tracks_usage() {
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
         .body(Body::from(
             json!({
-                "model": "gpt-4o-mini",
+                "model": "generation-default",
                 "messages": [{"role": "user", "content": "hello"}],
                 "stream": true
             })
@@ -523,6 +539,8 @@ async fn returns_provider_stream_as_sse_and_tracks_usage() {
     let body = String::from_utf8(body.to_vec()).unwrap();
     assert!(body.contains("\"object\":\"chat.completion.chunk\""));
     assert!(body.contains("\"content\":\"hello\""));
+    assert!(body.contains("\"model\":\"generation-default\""));
+    assert!(!body.contains("\"model\":\"gpt-4o-mini\""));
     assert_eq!(body.matches("\"total_tokens\":6").count(), 1);
     assert!(body.ends_with("data: [DONE]\n\n"));
     assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
