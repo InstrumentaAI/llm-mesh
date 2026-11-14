@@ -71,24 +71,33 @@ bypasses the constraints from being published.
 pub fn build_rate_limit_policy_snapshot(
     raw: RawRateLimitPolicySnapshot,
 ) -> Result<RateLimitPolicySnapshot, RateLimitPolicySnapshotError> {
-    let mut windows = HashSet::with_capacity(raw.policies.len());
+    let mut seen_windows = HashSet::with_capacity(raw.policies.len());
     let mut policies_by_client: HashMap<Uuid, Vec<RateLimitPolicy>> = HashMap::new();
 
     for record in raw.policies {
-        let limit = u64::try_from(record.limit_value)
-            .ok()
-            .filter(|limit| *limit > 0)
-            .ok_or(RateLimitPolicySnapshotError::NonPositiveLimit {
+        let Ok(limit) = u64::try_from(record.limit_value) else {
+            return Err(RateLimitPolicySnapshotError::NonPositiveLimit {
                 policy_id: record.id,
-            })?;
-        let window_seconds = u32::try_from(record.window_seconds)
-            .ok()
-            .filter(|window| *window > 0)
-            .ok_or(RateLimitPolicySnapshotError::NonPositiveWindow {
+            });
+        };
+        if limit == 0 {
+            return Err(RateLimitPolicySnapshotError::NonPositiveLimit {
                 policy_id: record.id,
-            })?;
+            });
+        }
 
-        if !windows.insert((record.client_id, window_seconds)) {
+        let Ok(window_seconds) = u32::try_from(record.window_seconds) else {
+            return Err(RateLimitPolicySnapshotError::NonPositiveWindow {
+                policy_id: record.id,
+            });
+        };
+        if window_seconds == 0 {
+            return Err(RateLimitPolicySnapshotError::NonPositiveWindow {
+                policy_id: record.id,
+            });
+        }
+
+        if !seen_windows.insert((record.client_id, window_seconds)) {
             return Err(RateLimitPolicySnapshotError::DuplicateWindow {
                 client_id: record.client_id,
                 window_seconds,
