@@ -25,6 +25,10 @@ impl UsageLimitService for DefaultUsageLimitService {
         &self,
         client_id: Uuid,
     ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
+        // TODO(v2): Atomically reserve estimated usage during admission. V1 checks current usage
+        // before the provider call and records actual usage afterward, so another gateway instance
+        // can pass validation before the completed request is recorded. Enforcement is therefore
+        // eventually consistent and may exceed the quota briefly.
         let Some(policy) = self
             .store
             .get_budget_policy(&client_id.to_string())

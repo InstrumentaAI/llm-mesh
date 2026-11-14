@@ -28,6 +28,8 @@ async fn create(
         .policy_service()
         .route_model(&request.model, &request.model_fallbacks)
         .await?;
+    // TODO(v2): Validate that the resolved model supports Embeddings. V1 routes by model name
+    // without enforcing endpoint-specific model capabilities.
     request.model = routed.provider_model;
 
     let provider = state
