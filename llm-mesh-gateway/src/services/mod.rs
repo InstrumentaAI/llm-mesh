@@ -37,9 +37,10 @@ pub use policy::{
     default_policy_service,
 };
 pub use rate_limit::{
-    InMemoryRateLimitPolicyProvider, RateLimitPolicy, RateLimitPolicyProvider,
-    RateLimitPolicySnapshot, RateLimitPolicySnapshotError, RateLimitPolicySnapshotPublisher,
-    RawRateLimitPolicyRecord, RawRateLimitPolicySnapshot, build_rate_limit_policy_snapshot,
+    DefaultRateLimitService, InMemoryRateLimitPolicyProvider, RateLimitError, RateLimitPolicy,
+    RateLimitPolicyProvider, RateLimitPolicySnapshot, RateLimitPolicySnapshotError,
+    RateLimitPolicySnapshotPublisher, RateLimitService, RawRateLimitPolicyRecord,
+    RawRateLimitPolicySnapshot, build_rate_limit_policy_snapshot,
 };
 pub use routing::{
     InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot,
