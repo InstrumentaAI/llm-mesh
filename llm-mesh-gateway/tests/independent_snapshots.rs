@@ -63,7 +63,11 @@ async fn replacing_routing_does_not_replace_the_model_catalog() {
         ModelRoutingSnapshot::default(),
     ));
     let models = Arc::new(InMemoryModelCatalogProvider::new(
-        ModelCatalogSnapshot::new([("openai-small".to_owned(), target("openai-small"))]),
+        ModelCatalogSnapshot::new([(
+            "openai-small".to_owned(),
+            target("openai-small"),
+            1_789_156_800,
+        )]),
     ));
     let policy_service = ModelRoutingPolicyService::new(routes.clone(), models);
 

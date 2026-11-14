@@ -1,4 +1,5 @@
 mod chat;
+mod decision;
 mod embeddings;
 mod model_catalog;
 pub mod models;

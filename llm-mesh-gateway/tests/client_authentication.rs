@@ -15,8 +15,8 @@ use llm_mesh_gateway::{
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
-        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, QuotaContext,
-        UsageError, UsageService, default_policy_service,
+        ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider, RequestLimitContext,
+        RequestLimitError, UsageLimitService, default_policy_service,
     },
 };
 use serde_json::Value;
@@ -26,19 +26,26 @@ use uuid::Uuid;
 const VALID_API_KEY: &str = "llm_mesh_valid_test_key";
 const CLIENT_ID: Uuid = Uuid::from_u128(1);
 
-struct TestUsageService;
+struct TestUsageLimitService;
 
 #[async_trait]
-impl UsageService for TestUsageService {
-    async fn validate_quota(&self, _client_id: Uuid) -> Result<Option<QuotaContext>, UsageError> {
+impl UsageLimitService for TestUsageLimitService {
+    async fn validate_limits(
+        &self,
+        _client_id: Uuid,
+    ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
         Ok(None)
     }
 
-    async fn update_quota(&self, _context: &QuotaContext, _tokens: u64) -> Result<(), UsageError> {
+    async fn update_usage(
+        &self,
+        _context: &RequestLimitContext,
+        _tokens: u64,
+    ) -> Result<(), RequestLimitError> {
         Ok(())
     }
 
-    async fn check_readiness(&self) -> Result<(), UsageError> {
+    async fn check_readiness(&self) -> Result<(), RequestLimitError> {
         Ok(())
     }
 }
@@ -66,7 +73,7 @@ fn app(authentication_service: Arc<dyn AuthenticationService>) -> axum::Router {
     router(AppState::new(
         authentication_service,
         default_policy_service(),
-        Arc::new(TestUsageService),
+        Arc::new(TestUsageLimitService),
         Arc::new(ProviderRegistry::default()),
     ))
 }
@@ -202,6 +209,7 @@ async fn protects_every_registered_v1_route() {
     let routes = [
         ("POST", "/v1/chat/completions"),
         ("POST", "/v1/responses"),
+        ("POST", "/v1/decisions"),
         ("POST", "/v1/embeddings"),
         ("GET", "/v1/models"),
     ];
@@ -217,6 +225,22 @@ async fn protects_every_registered_v1_route() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
         assert_eq!(response.headers()["www-authenticate"], "Bearer");
     }
+}
+
+#[tokio::test]
+async fn decision_route_is_registered_but_not_implemented() {
+    let application = app(Arc::new(authentication_service(
+        VALID_API_KEY,
+        client(ClientStatus::Active),
+    )));
+    let request = Request::post("/v1/decisions")
+        .header(AUTHORIZATION, format!("Bearer {VALID_API_KEY}"))
+        .body(Body::empty())
+        .unwrap();
+
+    let response = application.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
 }
 
 #[tokio::test]

@@ -21,16 +21,19 @@ pub use budget::{
     RawBudgetPolicySnapshot, build_budget_policy_snapshot,
 };
 pub use model_catalog::{
-    InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
+    InMemoryModelCatalogProvider, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogSnapshot,
     ModelCatalogSnapshotError, ModelCatalogSnapshotPublisher, RawModelCatalogRecord,
     RawModelCatalogSnapshot, build_model_catalog_snapshot,
 };
 pub use policy::{
-    ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel, default_policy_service,
+    AvailableModel, ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel,
+    default_policy_service,
 };
 pub use routing::{
     InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot,
     ModelRoutingSnapshotError, ModelRoutingSnapshotPublisher, RawModelRoutingRecord,
     RawModelRoutingSnapshot, RouteTarget, build_model_routing_snapshot,
 };
-pub use usage::{QuotaContext, UsageError, UsageService, default_usage_service};
+pub use usage::{
+    RequestLimitContext, RequestLimitError, UsageLimitService, default_usage_limit_service,
+};

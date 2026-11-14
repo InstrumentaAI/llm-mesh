@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::{
     providers::{ProviderError, ProviderErrorKind, ProviderId},
-    services::{AuthenticationError, PolicyError, UsageError},
+    services::{AuthenticationError, PolicyError, RequestLimitError},
 };
 
 /// Errors shared by the V1 generation endpoints.
@@ -20,7 +20,7 @@ pub enum ApiError {
     /// Routing chose a provider the gateway supports, but this deployment has not set it up
     /// (for example, its API key is missing), so no request was sent.
     ProviderNotConfigured(ProviderId),
-    Usage(UsageError),
+    RequestLimit(RequestLimitError),
 }
 
 #[derive(Serialize)]
@@ -77,7 +77,7 @@ impl ApiError {
                     code: None,
                 },
             ),
-            Self::Usage(error @ UsageError::QuotaExceeded { .. }) => (
+            Self::RequestLimit(error @ RequestLimitError::QuotaExceeded { .. }) => (
                 StatusCode::TOO_MANY_REQUESTS,
                 ErrorDetail {
                     message: error.to_string(),
@@ -86,7 +86,16 @@ impl ApiError {
                     code: Some("quota_exceeded".to_owned()),
                 },
             ),
-            Self::Usage(error @ UsageError::Unavailable(_)) => (
+            Self::RequestLimit(error @ RequestLimitError::RateLimitingNotImplemented) => (
+                StatusCode::NOT_IMPLEMENTED,
+                ErrorDetail {
+                    message: error.to_string(),
+                    kind: "not_implemented_error",
+                    param: None,
+                    code: Some("rate_limiting_not_implemented".to_owned()),
+                },
+            ),
+            Self::RequestLimit(error @ RequestLimitError::Unavailable(_)) => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 ErrorDetail {
                     message: error.to_string(),
@@ -95,7 +104,7 @@ impl ApiError {
                     code: Some("usage_store_unavailable".to_owned()),
                 },
             ),
-            Self::Usage(error) => (
+            Self::RequestLimit(error) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 ErrorDetail {
                     message: error.to_string(),
@@ -167,9 +176,12 @@ impl From<ProviderError> for ApiError {
     }
 }
 
-impl From<UsageError> for ApiError {
-    /// Wraps a usage failure for endpoint propagation.
-    fn from(error: UsageError) -> Self {
-        Self::Usage(error)
+impl From<RequestLimitError> for ApiError {
+    /// Wraps a request-limit failure for endpoint propagation.
+    fn from(error: RequestLimitError) -> Self {
+        Self::RequestLimit(error)
     }
 }
+
+#[cfg(test)]
+mod tests;

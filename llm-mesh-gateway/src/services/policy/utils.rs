@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use super::ds::{PolicyError, RoutedModel};
+use super::ds::{AvailableModel, PolicyError, RoutedModel};
 
 /**
 Defines how the gateway evaluates policies for a data-plane request.
@@ -12,6 +12,8 @@ decisions such as governance.
 */
 #[async_trait]
 pub trait PolicyService: Send + Sync {
+    fn list_models(&self) -> Vec<AvailableModel>;
+
     async fn route_model(
         &self,
         model: &str,
