@@ -7,7 +7,9 @@ use redis::{
 };
 use tracing::{debug, error, info, warn};
 
-use super::{RuntimeBudgetPolicy, UsageStore, UsageStoreError};
+use super::{
+    Admission, RateLimitCounter, RateLimitStore, RuntimeBudgetPolicy, UsageStore, UsageStoreError,
+};
 
 const REDIS_CLUSTER_NODES_ENV: &str = "REDIS_CLUSTER_NODES";
 const REDIS_CLUSTER_RETRIES_ENV: &str = "REDIS_CLUSTER_RETRIES";
@@ -16,6 +18,7 @@ const BUDGET_POLICIES_KEY: &str = "llm-mesh:budget-policies";
 const GET_BUDGET_POLICY_OPERATION: &str = "get_budget_policy";
 const INCREMENT_USAGE_OPERATION: &str = "increment_usage";
 const REPLACE_BUDGET_POLICIES_OPERATION: &str = "replace_budget_policies";
+const ADMIT_OPERATION: &str = "admit";
 
 const INCREMENT_USAGE_SCRIPT: &str = r#"
     local existed = redis.call('EXISTS', KEYS[1])
@@ -24,6 +27,30 @@ const INCREMENT_USAGE_SCRIPT: &str = r#"
         redis.call('EXPIREAT', KEYS[1], ARGV[2])
     end
     return current
+"#;
+
+/**
+Admission script from §3.5 of the rate-limiting RFC.
+
+KEYS are the counters. ARGV holds, for each key in order, its limit and then its expiry time.
+The first loop checks every counter; the second runs only if all are under their limits and
+increases them, setting the expiry on a key it creates. Returns the 1-based index of the first
+counter at its limit, or 0 when the request is accepted.
+*/
+const ADMIT_SCRIPT: &str = r#"
+    for i, key in ipairs(KEYS) do
+        local count = tonumber(redis.call('GET', key) or '0')
+        if count >= tonumber(ARGV[2 * i - 1]) then
+            return i
+        end
+    end
+    for i, key in ipairs(KEYS) do
+        local count = redis.call('INCR', key)
+        if count == 1 then
+            redis.call('EXPIREAT', key, ARGV[2 * i])
+        end
+    end
+    return 0
 "#;
 
 /// Redis cluster configuration loaded from the process environment.
@@ -379,6 +406,36 @@ impl UsageStore for RedisUsageStore {
                 Ok(())
             }
             Err(error) => Err(Self::map_redis_error("ping", error)),
+        }
+    }
+}
+
+#[async_trait]
+impl RateLimitStore for RedisUsageStore {
+    async fn admit(&self, counters: &[RateLimitCounter]) -> Result<Admission, UsageStoreError> {
+        if counters.is_empty() {
+            return Ok(Admission::Accepted);
+        }
+
+        let script = redis::Script::new(ADMIT_SCRIPT);
+        let mut script = script.prepare_invoke();
+        for counter in counters {
+            Self::validate_key(&counter.key, ADMIT_OPERATION)?;
+            script
+                .key(&counter.key)
+                .arg(counter.limit)
+                .arg(counter.expires_at);
+        }
+
+        let mut connection = self.connection();
+        let rejected = script
+            .invoke_async::<usize>(&mut connection)
+            .await
+            .map_err(|error| Self::map_redis_error(ADMIT_OPERATION, error))?;
+
+        match rejected {
+            0 => Ok(Admission::Accepted),
+            index => Ok(Admission::Rejected { index: index - 1 }),
         }
     }
 }
