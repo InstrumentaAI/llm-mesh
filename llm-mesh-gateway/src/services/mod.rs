@@ -3,6 +3,7 @@
 mod authentication;
 mod budget;
 mod model_catalog;
+mod model_permissions;
 mod policy;
 mod rate_limit;
 mod routing;
@@ -22,12 +23,18 @@ pub use budget::{
     RawBudgetPolicySnapshot, build_budget_policy_snapshot,
 };
 pub use model_catalog::{
-    InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
+    InMemoryModelCatalogProvider, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogSnapshot,
     ModelCatalogSnapshotError, ModelCatalogSnapshotPublisher, RawModelCatalogRecord,
     RawModelCatalogSnapshot, build_model_catalog_snapshot,
 };
+pub use model_permissions::{
+    InMemoryModelPermissionProvider, ModelPermissionEffect, ModelPermissionProvider,
+    ModelPermissionSnapshot, ModelPermissionSnapshotError, ModelPermissionSnapshotPublisher,
+    RawModelPermissionRecord, RawModelPermissionSnapshot, build_model_permission_snapshot,
+};
 pub use policy::{
-    ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel, default_policy_service,
+    AvailableModel, ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel,
+    default_policy_service,
 };
 pub use rate_limit::{
     InMemoryRateLimitPolicyProvider, RateLimitPolicy, RateLimitPolicyProvider,
@@ -39,4 +46,6 @@ pub use routing::{
     ModelRoutingSnapshotError, ModelRoutingSnapshotPublisher, RawModelRoutingRecord,
     RawModelRoutingSnapshot, RouteTarget, build_model_routing_snapshot,
 };
-pub use usage::{QuotaContext, UsageError, UsageService, default_usage_service};
+pub use usage::{
+    RequestLimitContext, RequestLimitError, UsageLimitService, default_usage_limit_service,
+};

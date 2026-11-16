@@ -4,7 +4,8 @@ use thiserror::Error;
 
 use crate::services::{
     BudgetPolicyPublicationError, BudgetPolicySnapshotError, ClientIdentitySnapshotError,
-    ModelCatalogSnapshotError, ModelRoutingSnapshotError, RateLimitPolicySnapshotError,
+    ModelCatalogSnapshotError, ModelPermissionSnapshotError, ModelRoutingSnapshotError,
+    RateLimitPolicySnapshotError,
 };
 use crate::stores::ConfigurationStoreError;
 
@@ -91,6 +92,8 @@ pub enum ConfigurationLoaderError {
     InvalidRoutingSnapshot(#[from] ModelRoutingSnapshotError),
     #[error("loaded model-catalog configuration is invalid: {0}")]
     InvalidModelCatalogSnapshot(#[from] ModelCatalogSnapshotError),
+    #[error("loaded model-permission configuration is invalid: {0}")]
+    InvalidModelPermissionSnapshot(#[from] ModelPermissionSnapshotError),
     #[error("loaded budget-policy configuration is invalid: {0}")]
     InvalidBudgetPolicySnapshot(#[from] BudgetPolicySnapshotError),
     #[error(transparent)]

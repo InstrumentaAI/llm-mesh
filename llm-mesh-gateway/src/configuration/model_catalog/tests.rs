@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use super::*;
 use crate::stores::{
     ConfigurationStoreError, StoredBudgetPolicyRecord, StoredClientAuthenticationRecord,
-    StoredModelCatalogRecord, StoredRateLimitPolicyRecord,
+    StoredModelCatalogRecord, StoredModelPermissionRecord, StoredRateLimitPolicyRecord,
 };
 
 struct StaticConfigurationStore(Vec<StoredModelCatalogRecord>);
@@ -30,6 +30,12 @@ impl ConfigurationStore for StaticConfigurationStore {
         Ok(Vec::new())
     }
 
+    async fn load_model_permissions(
+        &self,
+    ) -> Result<Vec<StoredModelPermissionRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
+    }
+
     async fn load_rate_limit_policies(
         &self,
     ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError> {
@@ -43,6 +49,7 @@ async fn store_backed_source_maps_catalog_records() {
         StoredModelCatalogRecord {
             model_name: "gpt-4o".to_owned(),
             provider_type: "openai".to_owned(),
+            created_at: 1_789_156_800,
         },
     ])));
 
@@ -54,6 +61,7 @@ async fn store_backed_source_maps_catalog_records() {
             model: "gpt-4o".to_owned(),
             provider: "openai".to_owned(),
             provider_model: "gpt-4o".to_owned(),
+            created_at: 1_789_156_800,
         }]
     );
 }

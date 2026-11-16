@@ -21,6 +21,15 @@ pub struct StoredClientAuthenticationRecord {
 pub struct StoredModelCatalogRecord {
     pub model_name: String,
     pub provider_type: String,
+    pub created_at: i64,
+}
+
+/// Client-to-model permission data retrieved from durable storage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredModelPermissionRecord {
+    pub client_id: Uuid,
+    pub model_id: Uuid,
+    pub effect: String,
 }
 
 /// Client token-quota policy retrieved from durable storage.
@@ -127,6 +136,10 @@ pub trait ConfigurationStore: Send + Sync {
     async fn load_budget_policies(
         &self,
     ) -> Result<Vec<StoredBudgetPolicyRecord>, ConfigurationStoreError>;
+
+    async fn load_model_permissions(
+        &self,
+    ) -> Result<Vec<StoredModelPermissionRecord>, ConfigurationStoreError>;
 
     async fn load_rate_limit_policies(
         &self,

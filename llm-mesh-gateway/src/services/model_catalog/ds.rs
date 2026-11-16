@@ -21,7 +21,13 @@ ModelCatalogSnapshot {
 */
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
-    pub(super) targets_by_model: HashMap<String, RouteTarget>,
+    pub(super) models_by_name: HashMap<String, ModelCatalogEntry>,
+}
+
+/// Validated model metadata retained in the active catalog snapshot.
+pub struct ModelCatalogEntry {
+    pub(super) target: RouteTarget,
+    pub(super) created_at: i64,
 }
 
 /// Unvalidated model-catalog entry loaded through a configuration source.
@@ -30,6 +36,7 @@ pub struct RawModelCatalogRecord {
     pub model: String,
     pub provider: String,
     pub provider_model: String,
+    pub created_at: i64,
 }
 
 /// Complete unvalidated model catalog loaded by one worker cycle.

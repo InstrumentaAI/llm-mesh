@@ -4,9 +4,9 @@ use crate::providers::{Provider, ProviderId, ProviderRegistry, default_provider_
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
     ClientIdentitySnapshot, InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
-    InMemoryModelRoutingProvider, InMemoryRateLimitPolicyProvider, ModelCatalogSnapshot,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService, RateLimitPolicySnapshot,
-    UsageService, default_usage_service,
+    InMemoryModelPermissionProvider, InMemoryModelRoutingProvider, InMemoryRateLimitPolicyProvider,
+    ModelCatalogSnapshot, ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot,
+    PolicyService, RateLimitPolicySnapshot, UsageLimitService, default_usage_limit_service,
 };
 use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 
@@ -19,7 +19,7 @@ use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 pub struct AppState {
     authentication_service: Arc<dyn AuthenticationService>,
     policy_service: Arc<dyn PolicyService>,
-    usage_service: Arc<dyn UsageService>,
+    usage_limit_service: Arc<dyn UsageLimitService>,
     budget_policy_service: Option<Arc<BudgetPolicyService>>,
     providers: Arc<ProviderRegistry>,
     configuration: Option<ConfigurationSnapshotProviders>,
@@ -31,6 +31,7 @@ pub struct ConfigurationSnapshotProviders {
     client_identities: Arc<InMemoryClientIdentityProvider>,
     model_routing: Arc<InMemoryModelRoutingProvider>,
     model_catalog: Arc<InMemoryModelCatalogProvider>,
+    model_permissions: Arc<InMemoryModelPermissionProvider>,
     rate_limit_policies: Arc<InMemoryRateLimitPolicyProvider>,
 }
 
@@ -45,6 +46,9 @@ impl Default for ConfigurationSnapshotProviders {
             )),
             model_catalog: Arc::new(InMemoryModelCatalogProvider::new(
                 ModelCatalogSnapshot::default(),
+            )),
+            model_permissions: Arc::new(InMemoryModelPermissionProvider::new(
+                ModelPermissionSnapshot::default(),
             )),
             rate_limit_policies: Arc::new(InMemoryRateLimitPolicyProvider::new(
                 RateLimitPolicySnapshot::default(),
@@ -66,6 +70,10 @@ impl ConfigurationSnapshotProviders {
         Arc::clone(&self.model_catalog)
     }
 
+    pub fn model_permissions(&self) -> Arc<InMemoryModelPermissionProvider> {
+        Arc::clone(&self.model_permissions)
+    }
+
     pub fn rate_limit_policies(&self) -> Arc<InMemoryRateLimitPolicyProvider> {
         Arc::clone(&self.rate_limit_policies)
     }
@@ -75,6 +83,7 @@ impl ConfigurationSnapshotProviders {
         self.client_identities.is_ready()
             && self.model_routing.is_ready()
             && self.model_catalog.is_ready()
+            && self.model_permissions.is_ready()
             && self.rate_limit_policies.is_ready()
     }
 }
@@ -119,7 +128,7 @@ impl AppState {
         Self::new(
             authentication_service,
             policy_service,
-            default_usage_service(usage_store),
+            default_usage_limit_service(usage_store),
             Arc::new(default_provider_registry()),
         )
         .with_configuration_snapshot_providers(configuration)
@@ -129,13 +138,13 @@ impl AppState {
     pub fn new(
         authentication_service: Arc<dyn AuthenticationService>,
         policy_service: Arc<dyn PolicyService>,
-        usage_service: Arc<dyn UsageService>,
+        usage_limit_service: Arc<dyn UsageLimitService>,
         providers: Arc<ProviderRegistry>,
     ) -> Self {
         Self {
             authentication_service,
             policy_service,
-            usage_service,
+            usage_limit_service,
             budget_policy_service: None,
             providers,
             configuration: None,
@@ -170,9 +179,9 @@ impl AppState {
         self.policy_service.as_ref()
     }
 
-    /// Returns the service that accounts for and limits caller usage.
-    pub fn usage_service(&self) -> &dyn UsageService {
-        self.usage_service.as_ref()
+    /// Returns the service that admits requests and records their usage.
+    pub fn usage_limit_service(&self) -> &dyn UsageLimitService {
+        self.usage_limit_service.as_ref()
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured here.

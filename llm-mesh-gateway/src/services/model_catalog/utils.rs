@@ -6,8 +6,8 @@ use std::{
 use arc_swap::ArcSwap;
 
 use super::ds::{
-    InMemoryModelCatalogProvider, ModelCatalogSnapshot, ModelCatalogSnapshotError,
-    RawModelCatalogSnapshot,
+    InMemoryModelCatalogProvider, ModelCatalogEntry, ModelCatalogSnapshot,
+    ModelCatalogSnapshotError, RawModelCatalogSnapshot,
 };
 use crate::{providers::ProviderId, services::routing::RouteTarget};
 
@@ -23,15 +23,37 @@ pub trait ModelCatalogSnapshotPublisher: Send + Sync {
 
 impl ModelCatalogSnapshot {
     /// Creates a snapshot from model-name-to-target entries.
-    pub fn new(models: impl IntoIterator<Item = (String, RouteTarget)>) -> Self {
+    pub fn new(models: impl IntoIterator<Item = (String, RouteTarget, i64)>) -> Self {
         Self {
-            targets_by_model: models.into_iter().collect(),
+            models_by_name: models
+                .into_iter()
+                .map(|(name, target, created_at)| (name, ModelCatalogEntry { target, created_at }))
+                .collect(),
         }
     }
 
     /// Returns the target a known raw model name resolves to, if any.
     pub fn target_for_model(&self, name: &str) -> Option<&RouteTarget> {
-        self.targets_by_model.get(name)
+        self.models_by_name.get(name).map(|model| &model.target)
+    }
+
+    /// Iterates over every model and its retained metadata.
+    pub fn models(&self) -> impl Iterator<Item = (&str, &ModelCatalogEntry)> {
+        self.models_by_name
+            .iter()
+            .map(|(name, model)| (name.as_str(), model))
+    }
+}
+
+impl ModelCatalogEntry {
+    /// Returns the provider that serves this model.
+    pub fn provider(&self) -> ProviderId {
+        self.target.provider
+    }
+
+    /// Returns the model creation time as a Unix timestamp in seconds.
+    pub fn created_at(&self) -> i64 {
+        self.created_at
     }
 }
 
@@ -101,6 +123,7 @@ pub fn build_model_catalog_snapshot(
                 provider,
                 provider_model,
             },
+            record.created_at,
         ));
     }
 
