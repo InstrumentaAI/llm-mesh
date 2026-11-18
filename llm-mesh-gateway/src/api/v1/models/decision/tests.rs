@@ -19,6 +19,43 @@ fn validates_a_minimal_predicate_request() {
 }
 
 #[test]
+fn accepts_empty_string_and_array_inputs() {
+    for input in [json!(""), json!([])] {
+        let request: DecisionRequest = serde_json::from_value(json!({
+            "model": "gpt-6-luna",
+            "input": input,
+            "questions": [{
+                "type": "predicate",
+                "name": "valid",
+                "instructions": "Is the input valid?"
+            }]
+        }))
+        .unwrap();
+
+        assert_eq!(request.validate(), Ok(()));
+    }
+}
+
+#[test]
+fn rejects_an_input_with_an_unsupported_type() {
+    let request: DecisionRequest = serde_json::from_value(json!({
+        "model": "gpt-6-luna",
+        "input": {},
+        "questions": [{
+            "type": "predicate",
+            "name": "valid",
+            "instructions": "Is the input valid?"
+        }]
+    }))
+    .unwrap();
+
+    assert_eq!(
+        request.validate(),
+        Err("input must be a string or an array".to_owned())
+    );
+}
+
+#[test]
 fn rejects_an_empty_question_list() {
     let request: DecisionRequest = serde_json::from_value(json!({
         "model": "gpt-6-luna",
