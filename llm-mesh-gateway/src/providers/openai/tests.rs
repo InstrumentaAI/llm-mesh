@@ -116,6 +116,22 @@ fn builds_the_responses_endpoint() {
     );
 }
 
+/// Verifies that Decisions API calls use the native OpenAI endpoint.
+#[test]
+fn builds_the_decisions_endpoint() {
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: "https://example.test/v1/".to_owned(),
+        api_version: None,
+        api_key: "key".to_owned(),
+        timeout: Duration::from_secs(1),
+    });
+
+    assert_eq!(
+        provider.decision_endpoint(),
+        "https://example.test/v1/decisions"
+    );
+}
+
 /// Verifies that embeddings use the native OpenAI endpoint.
 #[test]
 fn builds_the_embeddings_endpoint() {
@@ -362,6 +378,75 @@ async fn creates_a_buffered_openai_response() {
     server.abort();
 }
 
+/// Verifies that a Decisions API request is forwarded and its typed result is decoded.
+#[tokio::test]
+async fn creates_an_openai_decision() {
+    let captured_request = Arc::new(Mutex::new(Value::Null));
+    let app = Router::new()
+        .route(
+            "/decisions",
+            post(
+                |State(captured): State<Arc<Mutex<Value>>>, Json(request): Json<Value>| async move {
+                    *captured.lock().unwrap() = request;
+                    Json(json!({
+                        "model": "gpt-6-luna",
+                        "answers": [{
+                            "type": "predicate",
+                            "name": "damaged",
+                            "probability": 0.95
+                        }],
+                        "usage": {
+                            "input_tokens": 42,
+                            "input_tokens_details": {"cached_tokens": 0},
+                            "output_tokens": 0,
+                            "total_tokens": 42
+                        }
+                    }))
+                },
+            ),
+        )
+        .with_state(Arc::clone(&captured_request));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        timeout: Duration::from_secs(1),
+    });
+    let request: DecisionRequest = serde_json::from_value(json!({
+        "model": "gpt-6-luna",
+        "input": "The package arrived with a broken screen.",
+        "questions": [{
+            "type": "predicate",
+            "name": "damaged",
+            "instructions": "Does the customer report a damaged item?"
+        }],
+        "timeout": 1,
+        "model_fallbacks": ["decision-fallback"]
+    }))
+    .unwrap();
+
+    let response = provider.decision(&request).await.unwrap();
+
+    assert_eq!(response.model, "gpt-6-luna");
+    assert_eq!(response.answers[0]["name"], "damaged");
+    assert_eq!(response.total_tokens(), 42);
+    let captured_request = captured_request.lock().unwrap();
+    assert_eq!(captured_request["model"], "gpt-6-luna");
+    assert_eq!(
+        captured_request["input"],
+        "The package arrived with a broken screen."
+    );
+    assert_eq!(captured_request["questions"][0]["name"], "damaged");
+    assert!(captured_request.get("timeout").is_none());
+    assert!(captured_request.get("model_fallbacks").is_none());
+    server.abort();
+}
+
 /// Verifies that an embeddings request is forwarded and its vector and usage are decoded.
 #[tokio::test]
 async fn creates_openai_embeddings() {
@@ -556,6 +641,48 @@ async fn maps_an_openai_response_failure() {
     assert_eq!(error.kind, ProviderErrorKind::RateLimit);
     assert_eq!(error.status, Some(StatusCode::TOO_MANY_REQUESTS.as_u16()));
     assert_eq!(error.message, "rate limit reached");
+    server.abort();
+}
+
+/// Verifies that Decisions API failures use the common provider error mapping.
+#[tokio::test]
+async fn maps_an_openai_decision_failure() {
+    let app = Router::new().route(
+        "/decisions",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": {"message": "invalid decision question"}})),
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let provider = OpenAiProvider::new(OpenAiProviderConfiguration {
+        base_url: format!("http://{address}"),
+        api_version: None,
+        api_key: "test-key".to_owned(),
+        timeout: Duration::from_secs(1),
+    });
+    let request: DecisionRequest = serde_json::from_value(json!({
+        "model": "gpt-6-luna",
+        "input": "hello",
+        "questions": [{
+            "type": "predicate",
+            "name": "valid",
+            "instructions": "Is this input valid?"
+        }]
+    }))
+    .unwrap();
+
+    let error = provider.decision(&request).await.unwrap_err();
+
+    assert_eq!(error.kind, ProviderErrorKind::InvalidRequest);
+    assert_eq!(error.status, Some(StatusCode::BAD_REQUEST.as_u16()));
+    assert_eq!(error.message, "invalid decision question");
     server.abort();
 }
 
