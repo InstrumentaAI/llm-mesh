@@ -228,7 +228,7 @@ async fn protects_every_registered_v1_route() {
 }
 
 #[tokio::test]
-async fn decision_route_is_registered_but_not_implemented() {
+async fn decision_route_rejects_an_invalid_json_body() {
     let application = app(Arc::new(authentication_service(
         VALID_API_KEY,
         client(ClientStatus::Active),
@@ -240,7 +240,7 @@ async fn decision_route_is_registered_but_not_implemented() {
 
     let response = application.oneshot(request).await.unwrap();
 
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
