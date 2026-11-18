@@ -100,15 +100,13 @@ fn registry_resolves_only_configured_providers() {
     assert!(empty.is_empty());
 }
 
-/// Verifies that routing rejects a provider the gateway has no code for.
+/// Verifies that routing rejects an alias without a concrete model UUID.
 #[test]
-fn routing_builder_rejects_an_unknown_provider() {
+fn routing_builder_rejects_a_nil_model_id() {
     let error = build_model_routing_snapshot(RawModelRoutingSnapshot {
         routes: vec![RawModelRoutingRecord {
-            model_id: uuid::Uuid::from_u128(1),
+            model_id: uuid::Uuid::nil(),
             alias: "small".to_owned(),
-            provider: "mystery".to_owned(),
-            provider_model: "m".to_owned(),
         }],
     })
     .err()
@@ -116,9 +114,8 @@ fn routing_builder_rejects_an_unknown_provider() {
 
     assert_eq!(
         error,
-        ModelRoutingSnapshotError::UnsupportedProvider {
-            alias: "small".to_owned(),
-            provider: "mystery".to_owned(),
+        ModelRoutingSnapshotError::NilModelId {
+            alias: "small".to_owned()
         }
     );
 }

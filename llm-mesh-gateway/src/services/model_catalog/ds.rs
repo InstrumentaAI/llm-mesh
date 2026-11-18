@@ -23,6 +23,7 @@ ModelCatalogSnapshot {
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     pub(super) models_by_name: HashMap<String, ModelCatalogEntry>,
+    pub(super) model_names_by_id: HashMap<Uuid, String>,
 }
 
 /// Validated model metadata retained in the active catalog snapshot.
@@ -58,6 +59,8 @@ pub enum ModelCatalogSnapshotError {
     UnsupportedProvider { model: String, provider: String },
     #[error("model '{model}' appears more than once")]
     DuplicateModel { model: String },
+    #[error("model ID '{model_id}' appears more than once")]
+    DuplicateModelId { model_id: Uuid },
 }
 
 /**

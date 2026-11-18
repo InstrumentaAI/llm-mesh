@@ -7,9 +7,9 @@ use arc_swap::ArcSwap;
 
 use super::ds::{
     InMemoryModelRoutingProvider, ModelRoutingSnapshot, ModelRoutingSnapshotError,
-    RawModelRoutingSnapshot, RouteTarget,
+    RawModelRoutingSnapshot,
 };
-use crate::providers::ProviderId;
+use uuid::Uuid;
 
 /// Supplies the current immutable model-routing snapshot to policy evaluation.
 pub trait ModelRoutingProvider: Send + Sync {
@@ -22,16 +22,16 @@ pub trait ModelRoutingSnapshotPublisher: Send + Sync {
 }
 
 impl ModelRoutingSnapshot {
-    /// Creates a snapshot from alias-to-target entries.
-    pub fn new(aliases: impl IntoIterator<Item = (String, RouteTarget)>) -> Self {
+    /// Creates a snapshot from alias-to-model-ID entries.
+    pub fn new(aliases: impl IntoIterator<Item = (String, Uuid)>) -> Self {
         Self {
-            targets_by_alias: aliases.into_iter().collect(),
+            model_ids_by_alias: aliases.into_iter().collect(),
         }
     }
 
-    /// Returns the target a configured alias resolves to, if any.
-    pub fn target_for_alias(&self, name: &str) -> Option<&RouteTarget> {
-        self.targets_by_alias.get(name)
+    /// Returns the canonical model ID a configured alias references, if any.
+    pub fn model_id_for_alias(&self, name: &str) -> Option<Uuid> {
+        self.model_ids_by_alias.get(name).copied()
     }
 }
 
@@ -71,9 +71,8 @@ impl ModelRoutingSnapshotPublisher for InMemoryModelRoutingProvider {
 Validates raw routing configuration and builds one immutable snapshot.
 
 The complete candidate is rejected when any record is invalid, leaving the last-known-good
-snapshot active. A provider without credentials in this deployment is not a validation error:
-its routes are kept, and requests for them fail with `ProviderNotConfigured`, so one provider
-missing its key does not stop the gateway serving the others.
+snapshot active. Provider and upstream-model data are deliberately absent: policy resolution
+retrieves both from the canonical model catalog using the stored model ID.
 */
 pub fn build_model_routing_snapshot(
     raw: RawModelRoutingSnapshot,
@@ -90,26 +89,11 @@ pub fn build_model_routing_snapshot(
             return Err(ModelRoutingSnapshotError::DuplicateAlias { alias });
         }
 
-        let provider_model = record.provider_model.trim().to_owned();
-        if provider_model.is_empty() {
-            return Err(ModelRoutingSnapshotError::EmptyProviderModel { alias });
+        if record.model_id.is_nil() {
+            return Err(ModelRoutingSnapshotError::NilModelId { alias });
         }
 
-        let Ok(provider) = ProviderId::try_from(record.provider.as_str()) else {
-            return Err(ModelRoutingSnapshotError::UnsupportedProvider {
-                alias,
-                provider: record.provider,
-            });
-        };
-
-        routes.push((
-            alias,
-            RouteTarget {
-                model_id: record.model_id,
-                provider,
-                provider_model,
-            },
-        ));
+        routes.push((alias, record.model_id));
     }
 
     Ok(ModelRoutingSnapshot::new(routes))

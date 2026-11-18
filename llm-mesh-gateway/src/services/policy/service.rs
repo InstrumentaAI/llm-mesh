@@ -52,8 +52,15 @@ impl ModelRoutingPolicyService {
         catalog: &ModelCatalogSnapshot,
         name: &str,
     ) -> Result<RouteTarget, PolicyError> {
-        if let Some(target) = routing.target_for_alias(name) {
-            return Ok(target.clone());
+        if let Some(model_id) = routing.model_id_for_alias(name) {
+            return catalog
+                .target_for_model_id(model_id)
+                .cloned()
+                .ok_or_else(|| {
+                    PolicyError::Rejected(format!(
+                        "model alias '{name}' references an unavailable model"
+                    ))
+                });
         }
 
         catalog
