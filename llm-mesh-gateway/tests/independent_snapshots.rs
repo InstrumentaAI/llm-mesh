@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 fn target(provider_model: &str) -> RouteTarget {
     RouteTarget {
+        model_id: Uuid::from_u128(1),
         provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }

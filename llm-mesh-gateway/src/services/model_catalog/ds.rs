@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::services::routing::RouteTarget;
 
@@ -14,8 +15,8 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
-    "gpt-4o-mini" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+    "gpt-4o" -> RouteTarget { model_id, provider: OpenAi, provider_model: "gpt-4o" },
+    "gpt-4o-mini" -> RouteTarget { model_id, provider: OpenAi, provider_model: "gpt-4o-mini" },
 }
 ```
 */
@@ -33,6 +34,7 @@ pub struct ModelCatalogEntry {
 /// Unvalidated model-catalog entry loaded through a configuration source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelCatalogRecord {
+    pub model_id: Uuid,
     pub model: String,
     pub provider: String,
     pub provider_model: String,

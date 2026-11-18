@@ -4,6 +4,7 @@ use llm_mesh_gateway::services::{
     ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
 };
 use std::sync::Arc;
+use uuid::Uuid;
 
 fn fallbacks(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
@@ -11,6 +12,7 @@ fn fallbacks(names: &[&str]) -> Vec<String> {
 
 fn target(provider_model: &str) -> RouteTarget {
     RouteTarget {
+        model_id: Uuid::from_u128(1),
         provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }
@@ -32,6 +34,17 @@ fn policy_service(
             ),
         )),
     )
+}
+
+#[test]
+fn rejects_model_access_without_an_explicit_permission() {
+    let policy = policy_service([], []);
+
+    let error = policy
+        .authorize_model(Uuid::from_u128(1), Uuid::from_u128(2))
+        .unwrap_err();
+
+    assert!(matches!(error, PolicyError::ModelAccessDenied));
 }
 
 #[tokio::test]

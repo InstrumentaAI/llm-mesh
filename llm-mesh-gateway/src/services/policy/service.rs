@@ -7,6 +7,10 @@ use super::utils::PolicyService;
 use crate::services::model_catalog::{
     InMemoryModelCatalogProvider, ModelCatalogProvider, ModelCatalogSnapshot,
 };
+use crate::services::model_permissions::{
+    InMemoryModelPermissionProvider, ModelPermissionEffect, ModelPermissionProvider,
+    ModelPermissionSnapshot,
+};
 use crate::services::routing::{
     InMemoryModelRoutingProvider, ModelRoutingProvider, ModelRoutingSnapshot, RouteTarget,
 };
@@ -16,9 +20,25 @@ impl ModelRoutingPolicyService {
         routing_provider: Arc<dyn ModelRoutingProvider>,
         catalog_provider: Arc<dyn ModelCatalogProvider>,
     ) -> Self {
+        Self::with_permissions(
+            routing_provider,
+            catalog_provider,
+            Arc::new(InMemoryModelPermissionProvider::new(
+                ModelPermissionSnapshot::default(),
+            )),
+        )
+    }
+
+    /// Creates the policy service with the runtime client-to-model permission snapshot.
+    pub fn with_permissions(
+        routing_provider: Arc<dyn ModelRoutingProvider>,
+        catalog_provider: Arc<dyn ModelCatalogProvider>,
+        permission_provider: Arc<dyn ModelPermissionProvider>,
+    ) -> Self {
         Self {
             routing_provider,
             catalog_provider,
+            permission_provider,
         }
     }
 
@@ -58,13 +78,24 @@ impl PolicyService for ModelRoutingPolicyService {
             .collect()
     }
 
+    /// Fails closed unless the current snapshot explicitly allows this client and model.
+    fn authorize_model(
+        &self,
+        client_id: uuid::Uuid,
+        model_id: uuid::Uuid,
+    ) -> Result<(), PolicyError> {
+        let permissions = self.permission_provider.current_permissions();
+        match permissions.effect_for(client_id, model_id) {
+            Some(ModelPermissionEffect::Allow) => Ok(()),
+            Some(ModelPermissionEffect::Deny) | None => Err(PolicyError::ModelAccessDenied),
+        }
+    }
+
     /**
     Resolves `model` and `model_fallbacks` to concrete provider targets.
 
-    Resolution only: on a primary-target failure, nothing here retries against
-    `model_fallbacks` — the resolved list is attached to the routed request and returned
-    unused. Actually retrying across it belongs to the gateway's retry/failover policy, a
-    separate concern the model-routing-and-aliasing RFC assigns elsewhere.
+    This method only resolves configuration. API implementations decide whether and how to
+    execute the returned fallback targets.
     */
     async fn route_model(
         &self,
@@ -81,6 +112,7 @@ impl PolicyService for ModelRoutingPolicyService {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(RoutedModel {
+            model_id: primary.model_id,
             provider: primary.provider,
             provider_model: primary.provider_model,
             model_fallbacks,

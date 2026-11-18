@@ -120,6 +120,7 @@ pub fn build_model_catalog_snapshot(
         models.push((
             model,
             RouteTarget {
+                model_id: record.model_id,
                 provider,
                 provider_model,
             },

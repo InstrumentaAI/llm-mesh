@@ -81,6 +81,7 @@ fn model(name: &str, created_at: i64) -> (String, RouteTarget, i64) {
     (
         name.to_owned(),
         RouteTarget {
+            model_id: Uuid::from_u128(1),
             provider: ProviderId::OpenAi,
             provider_model: name.to_owned(),
         },

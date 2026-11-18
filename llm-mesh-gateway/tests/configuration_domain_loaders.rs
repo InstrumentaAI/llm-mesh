@@ -13,6 +13,7 @@ use llm_mesh_gateway::{
         build_model_catalog_snapshot, build_model_routing_snapshot,
     },
 };
+use uuid::Uuid;
 
 struct StaticRoutingSource(RawModelRoutingSnapshot);
 
@@ -39,6 +40,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
     let routing_loader = ModelRoutingConfigurationLoader::new(
         Arc::new(StaticRoutingSource(RawModelRoutingSnapshot {
             routes: vec![RawModelRoutingRecord {
+                model_id: Uuid::from_u128(1),
                 alias: "small".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "gpt-4o-mini".to_owned(),
@@ -49,6 +51,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
     let model_loader = ModelCatalogConfigurationLoader::new(
         Arc::new(StaticModelCatalogSource(RawModelCatalogSnapshot {
             models: vec![RawModelCatalogRecord {
+                model_id: Uuid::from_u128(2),
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "gpt-4o".to_owned(),
@@ -73,11 +76,13 @@ fn routing_builder_rejects_duplicate_aliases() {
     let error = build_model_routing_snapshot(RawModelRoutingSnapshot {
         routes: vec![
             RawModelRoutingRecord {
+                model_id: Uuid::from_u128(1),
                 alias: "small".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
             },
             RawModelRoutingRecord {
+                model_id: Uuid::from_u128(2),
                 alias: "small".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),
@@ -100,12 +105,14 @@ fn model_catalog_builder_rejects_duplicate_models() {
     let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
         models: vec![
             RawModelCatalogRecord {
+                model_id: Uuid::from_u128(1),
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
                 created_at: 1_789_156_800,
             },
             RawModelCatalogRecord {
+                model_id: Uuid::from_u128(2),
                 model: "gpt-4o".to_owned(),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),

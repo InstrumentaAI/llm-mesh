@@ -105,6 +105,7 @@ pub fn build_model_routing_snapshot(
         routes.push((
             alias,
             RouteTarget {
+                model_id: record.model_id,
                 provider,
                 provider_model,
             },

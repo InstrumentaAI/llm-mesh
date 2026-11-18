@@ -105,6 +105,7 @@ fn registry_resolves_only_configured_providers() {
 fn routing_builder_rejects_an_unknown_provider() {
     let error = build_model_routing_snapshot(RawModelRoutingSnapshot {
         routes: vec![RawModelRoutingRecord {
+            model_id: uuid::Uuid::from_u128(1),
             alias: "small".to_owned(),
             provider: "mystery".to_owned(),
             provider_model: "m".to_owned(),

@@ -18,7 +18,7 @@ use crate::{
         ChatCompletionEventStream, ChatCompletionStreamEvent, ProviderError, ProviderErrorKind,
         ProviderId,
     },
-    services::{AuthenticatedClient, RequestLimitContext, RequestLimitError},
+    services::{AuthenticatedClient, RequestLimitContext, RequestLimitError, RoutedModel},
 };
 
 use super::models::{ApiError, ChatCompletionRequest};
@@ -35,72 +35,105 @@ async fn create(
     Extension(client): Extension<AuthenticatedClient>,
     payload: Result<Json<ChatCompletionRequest>, JsonRejection>,
 ) -> Result<Response, ApiError> {
-    let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
+    let Json(request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
     request.validate().map_err(ApiError::InvalidRequest)?;
-    let requested_model = request.model.clone();
 
     let routed = state
         .policy_service()
         .route_model(&request.model, &request.model_fallbacks)
         .await?;
-    // TODO(v2): Validate that the resolved model supports Chat Completions. V1 routes by model
-    // name without enforcing endpoint-specific model capabilities.
-    request.model = routed.provider_model;
+    execute_with_fallback(state, client.id, request, routed).await
+}
 
-    // A routed provider with no adapter is a gateway misconfiguration, not a bad request.
-    let provider = state
-        .provider(routed.provider)
-        .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
+/// Tries the primary Chat Completions target and each fallback in order.
+async fn execute_with_fallback(
+    state: AppState,
+    client_id: uuid::Uuid,
+    mut request: ChatCompletionRequest,
+    routed: RoutedModel,
+) -> Result<Response, ApiError> {
+    let streaming = request.stream.unwrap_or(false);
+    let mut limits_validated = false;
+    let mut limit_context = None;
+    let mut last_error = None;
 
-    // Budget first: it only reads. The rate check counts the request, and a request the budget
-    // rejects must not count (rate-limiting RFC §2.2).
-    let limit_context = state
-        .usage_limit_service()
-        .validate_limits(client.id)
-        .await?;
-    state.rate_limit_service().check(client.id).await?;
-    if request.stream.unwrap_or(false) {
-        let provider_stream = provider.chat_completion_stream(&request).await?;
-        return Ok(streaming_response(
-            state,
-            routed.provider,
-            provider_stream,
-            requested_model,
-            limit_context,
-        ));
-    }
-
-    let mut response = provider.chat_completion(&request).await?;
-    response.model = requested_model;
-
-    if let Some(limit_context) = limit_context {
-        let total_tokens = response
-            .total_tokens()
-            .ok_or(RequestLimitError::MissingUsage)?;
+    for target in routed.into_targets() {
         state
-            .usage_limit_service()
-            .update_usage(&limit_context, total_tokens)
-            .await?;
+            .policy_service()
+            .authorize_model(client_id, target.model_id)?;
+
+        let Some(provider) = state.provider(target.provider) else {
+            last_error = Some(ApiError::ProviderNotConfigured(target.provider));
+            continue;
+        };
+
+        if !limits_validated {
+            // Budget validation only reads, while the rate-limit check counts the request. A
+            // request rejected by its token budget must therefore not consume request capacity.
+            limit_context = state
+                .usage_limit_service()
+                .validate_limits(client_id)
+                .await?;
+            state.rate_limit_service().check(client_id).await?;
+            limits_validated = true;
+        }
+
+        // TODO(v2): Validate that the resolved model supports Chat Completions. V1 routes by
+        // model name without enforcing endpoint-specific model capabilities.
+        request.model = target.provider_model;
+
+        if streaming {
+            match provider.chat_completion_stream(&request).await {
+                Ok(provider_stream) => {
+                    return Ok(streaming_response(
+                        state,
+                        target.provider,
+                        provider_stream,
+                        limit_context,
+                    ));
+                }
+                Err(error) => {
+                    last_error = Some(ApiError::Provider(error));
+                    continue;
+                }
+            }
+        }
+
+        match provider.chat_completion(&request).await {
+            Ok(response) => {
+                if let Some(limit_context) = limit_context {
+                    let total_tokens = response
+                        .total_tokens()
+                        .ok_or(RequestLimitError::MissingUsage)?;
+                    state
+                        .usage_limit_service()
+                        .update_usage(&limit_context, total_tokens)
+                        .await?;
+                }
+
+                return Ok(Json(response).into_response());
+            }
+            Err(error) => last_error = Some(ApiError::Provider(error)),
+        }
     }
 
-    Ok(Json(response).into_response())
+    Err(last_error.unwrap_or_else(|| {
+        ApiError::InvalidRequest("request did not resolve to a model target".to_owned())
+    }))
 }
 
 fn streaming_response(
     state: AppState,
     provider: ProviderId,
     provider_stream: ChatCompletionEventStream,
-    requested_model: String,
     limit_context: Option<RequestLimitContext>,
 ) -> Response {
     let client_stream = provider_stream.filter_map(move |result| {
         let state = state.clone();
-        let requested_model = requested_model.clone();
         let limit_context = limit_context.clone();
         async move {
             let event = match result {
-                Ok(ChatCompletionStreamEvent::Delta(mut chunk)) => {
-                    chunk.model = requested_model;
+                Ok(ChatCompletionStreamEvent::Delta(chunk)) => {
                     match serde_json::to_string(&chunk) {
                         Ok(chunk) => Event::default().data(chunk),
                         Err(error) => stream_error_event(ProviderError::new(
