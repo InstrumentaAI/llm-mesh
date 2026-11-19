@@ -1,9 +1,18 @@
 :root {
   color-scheme: light;
+  --earth-peach: #e1b493;
+  --earth-ochre: #d49b4a;
+  --earth-sage: #99a98f;
+  --earth-blue: #5c82a6;
+  --earth-blue-deep: #3e607e;
+  --earth-ink: #26333b;
+  --earth-muted: #626b68;
+  --earth-canvas: #f6f1eb;
+  --earth-surface: #fffaf6;
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #1f2328;
-  background: #f7f8fa;
+  color: var(--earth-ink);
+  background: var(--earth-canvas);
 }
 
 * {
@@ -37,8 +46,8 @@ button {
   align-items: center;
   gap: 28px;
   padding: 0 20px;
-  background: #ffffff;
-  border-bottom: 1px solid #e1e4e8;
+  background: var(--earth-surface);
+  border-bottom: 1px solid var(--earth-peach);
 }
 
 .brand {
@@ -54,8 +63,8 @@ button {
   width: 30px;
   height: 30px;
   border-radius: 7px;
-  color: #ffffff;
-  background: #d64f2b;
+  color: #17232b;
+  background: var(--earth-blue);
   font-size: 11px;
 }
 
@@ -70,8 +79,8 @@ button {
 .environment {
   padding: 3px 7px;
   border-radius: 999px;
-  color: #196c47;
-  background: #e7f5ed;
+  color: #243426;
+  background: var(--earth-sage);
   font-size: 10px;
   letter-spacing: 0.06em;
 }
@@ -83,8 +92,8 @@ button {
   height: 32px;
   margin-left: auto;
   border-radius: 50%;
-  color: #ffffff;
-  background: #383d44;
+  color: var(--earth-ink);
+  background: var(--earth-peach);
   font-size: 12px;
   font-weight: 700;
 }
@@ -92,8 +101,8 @@ button {
 .sidebar {
   grid-area: sidebar;
   padding: 22px 14px;
-  background: #ffffff;
-  border-right: 1px solid #e1e4e8;
+  background: var(--earth-surface);
+  border-right: 1px solid var(--earth-peach);
 }
 
 .sidebar nav {
@@ -104,18 +113,18 @@ button {
 .sidebar a {
   padding: 9px 11px;
   border-radius: 6px;
-  color: #424a53;
+  color: var(--earth-ink);
   font-size: 14px;
 }
 
 .sidebar a:hover {
-  color: #1f2328;
-  background: #f0f2f4;
+  color: #1d292f;
+  background: rgb(153 169 143 / 28%);
 }
 
 .nav-section {
   margin: 0 11px 8px;
-  color: #737c87;
+  color: var(--earth-blue-deep);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -141,7 +150,7 @@ button {
 
 .eyebrow {
   margin: 0 0 8px;
-  color: #d64f2b;
+  color: var(--earth-blue-deep);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -157,15 +166,15 @@ button {
 .page-header p:last-child {
   max-width: 680px;
   margin: 9px 0 0;
-  color: #616b76;
+  color: var(--earth-muted);
 }
 
 .primary-action {
   padding: 9px 14px;
   border: 0;
   border-radius: 6px;
-  color: #ffffff;
-  background: #d64f2b;
+  color: #2c2418;
+  background: var(--earth-ochre);
   font-weight: 650;
 }
 
@@ -177,10 +186,10 @@ button {
 .empty-state {
   margin-top: 38px;
   padding: 72px 32px;
-  border: 1px dashed #cdd2d8;
+  border: 1px dashed var(--earth-sage);
   border-radius: 10px;
   text-align: center;
-  background: #ffffff;
+  background: var(--earth-surface);
 }
 
 .empty-state h2 {
@@ -190,7 +199,7 @@ button {
 
 .empty-state p {
   margin: 0;
-  color: #737c87;
+  color: var(--earth-muted);
   font-size: 14px;
 }
 
@@ -209,7 +218,7 @@ button {
   .sidebar {
     padding: 10px 14px;
     border-right: 0;
-    border-bottom: 1px solid #e1e4e8;
+    border-bottom: 1px solid var(--earth-peach);
   }
 
   .sidebar nav {
