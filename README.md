@@ -28,6 +28,11 @@ Core gateway service built with Rust and Axum. Handles routing, middleware, budg
 
 [Read more →](./llm-mesh-gateway/README.md)
 
+### llm-mesh-control-plane
+Administrative application built with TypeScript and Next.js. Manages the PostgreSQL configuration consumed by the gateway.
+
+[Read more →](./llm-mesh-control-plane/README.md)
+
 ### llm-mesh-sdk
 Client SDKs in multiple languages for interacting with the llm-mesh gateway. Python support is currently being developed.
 
@@ -43,6 +48,7 @@ Comprehensive integration, E2E, and performance tests.
 ```
 llm-mesh/
 ├── llm-mesh-gateway/       # Core gateway service
+├── llm-mesh-control-plane/ # Administrative control plane
 ├── llm-mesh-sdk/           # Client SDKs
 │   ├── python/             # Python SDK
 │   ├── typescript/         # TypeScript SDK (future)

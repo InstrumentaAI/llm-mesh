@@ -80,6 +80,13 @@ docs/_build/
 *.pdb
 *.dSYM/
 
+# Node.js / Next.js
+**/node_modules/
+**/.next/
+**/out/
+.pnpm-store/
+*.tsbuildinfo
+
 # Jupyter Notebook
 .ipynb_checkpoints
 
@@ -154,6 +161,7 @@ activemq-data/
 
 # Environments
 .env
+.env.local
 .envrc
 .venv
 env/
