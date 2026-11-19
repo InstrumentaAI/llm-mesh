@@ -4,8 +4,15 @@ The control plane is the administrative interface for managing LLM Mesh configur
 
 ## Development
 
+Create `.env.local` with the PostgreSQL connection string:
+
 ```sh
-cp .env.example .env.local
+DATABASE_URL=postgres://llm_mesh:llm_mesh@localhost:5432/llm_mesh
+```
+
+Install dependencies and start the development server:
+
+```sh
 pnpm install
 pnpm dev
 ```
