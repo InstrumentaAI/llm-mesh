@@ -137,6 +137,14 @@ impl OpenAiProvider {
         )
     }
 
+    /** Builds the native OpenAI Decisions API endpoint. */
+    fn decision_endpoint(&self) -> String {
+        format!(
+            "{}/decisions",
+            self.configuration.base_url.trim_end_matches('/')
+        )
+    }
+
     /** Builds the native OpenAI embeddings endpoint. */
     fn embedding_endpoint(&self) -> String {
         format!(
@@ -164,6 +172,20 @@ impl OpenAiProvider {
         let request_builder = self
             .client
             .post(self.response_endpoint())
+            .bearer_auth(&self.configuration.api_key)
+            .json(request);
+
+        match &self.configuration.api_version {
+            Some(api_version) => request_builder.query(&[("api-version", api_version)]),
+            None => request_builder,
+        }
+    }
+
+    /** Builds an authenticated OpenAI Decisions API request. */
+    fn decision_request_builder(&self, request: &DecisionRequest) -> RequestBuilder {
+        let request_builder = self
+            .client
+            .post(self.decision_endpoint())
             .bearer_auth(&self.configuration.api_key)
             .json(request);
 
@@ -520,17 +542,47 @@ impl Provider for OpenAiProvider {
         Ok(events)
     }
 
-    /** Reports that OpenAI Decisions dispatch is not implemented by this adapter yet. */
-    async fn decision(
-        &self,
-        _request: &DecisionRequest,
-    ) -> Result<DecisionResponse, ProviderError> {
-        Err(ProviderError::new(
-            ProviderErrorKind::ProviderUnavailable,
-            self.id(),
-            None,
-            "OpenAI Decisions API is not implemented",
-        ))
+    /** Sends a buffered Decisions API request and decodes the complete JSON response. */
+    async fn decision(&self, request: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+        if self.configuration.api_key.trim().is_empty() {
+            return Err(ProviderError::new(
+                ProviderErrorKind::Authentication,
+                self.id(),
+                None,
+                "OpenAI API key is not configured",
+            ));
+        }
+
+        let timeout = request
+            .timeout
+            .as_ref()
+            .map_or(self.configuration.timeout, |timeout| timeout.duration());
+        let response = self
+            .decision_request_builder(request)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| self.request_error(error))?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.json::<Value>().await.unwrap_or(Value::Null);
+            return Err(ProviderError::new(
+                Self::error_kind(status),
+                self.id(),
+                Some(status.as_u16()),
+                Self::provider_message(&body),
+            ));
+        }
+
+        response.json().await.map_err(|error| {
+            ProviderError::new(
+                ProviderErrorKind::Unknown,
+                self.id(),
+                Some(status.as_u16()),
+                format!("failed to decode OpenAI decision response: {error}"),
+            )
+        })
     }
 
     /** Sends a buffered embeddings request and decodes the complete JSON response. */

@@ -34,12 +34,6 @@ impl DecisionRequest {
         }
 
         match &self.input {
-            Value::String(input) if input.trim().is_empty() => {
-                return Err("input must not be empty".to_owned());
-            }
-            Value::Array(input) if input.is_empty() => {
-                return Err("input must contain at least one item".to_owned());
-            }
             Value::String(_) | Value::Array(_) => {}
             _ => return Err("input must be a string or an array".to_owned()),
         }

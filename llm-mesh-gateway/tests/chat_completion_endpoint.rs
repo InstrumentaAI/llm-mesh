@@ -7,8 +7,9 @@ use futures_util::{StreamExt, stream};
 use llm_mesh_gateway::{
     api::v1::models::{
         ChatCompletionChunk, ChatCompletionChunkChoice, ChatCompletionRequest,
-        ChatCompletionResponse, DecisionRequest, DecisionResponse, EmbeddingData, EmbeddingRequest,
-        EmbeddingResponse, EmbeddingUsage, EmbeddingVector, ModelResponse, ResponseRequest,
+        ChatCompletionResponse, DecisionRequest, DecisionResponse, DecisionUsage, EmbeddingData,
+        EmbeddingRequest, EmbeddingResponse, EmbeddingUsage, EmbeddingVector, ModelResponse,
+        ResponseRequest,
     },
     app_state::AppState,
     providers::{
@@ -66,6 +67,7 @@ impl UsageLimitService for TestUsageLimitService {
 
 #[derive(Default)]
 struct TestProvider {
+    fail_decision: bool,
     fail_embedding: bool,
 }
 
@@ -133,11 +135,31 @@ impl Provider for TestProvider {
         .boxed())
     }
 
-    async fn decision(
-        &self,
-        _request: &DecisionRequest,
-    ) -> Result<DecisionResponse, ProviderError> {
-        unreachable!("chat completion tests never dispatch a decision request")
+    async fn decision(&self, request: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+        if self.fail_decision {
+            return Err(ProviderError::new(
+                ProviderErrorKind::InvalidRequest,
+                ProviderId::OpenAi,
+                Some(400),
+                "invalid decision input",
+            ));
+        }
+
+        Ok(DecisionResponse {
+            model: request.model.clone(),
+            answers: vec![json!({
+                "type": "predicate",
+                "name": "damaged",
+                "probability": 0.95
+            })],
+            usage: DecisionUsage {
+                input_tokens: 5,
+                output_tokens: 0,
+                total_tokens: 5,
+                extra: Default::default(),
+            },
+            extra: Default::default(),
+        })
     }
 
     async fn embedding(
@@ -282,6 +304,14 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
             },
             1_789_156_800,
         ),
+        (
+            "gpt-6-luna".to_owned(),
+            RouteTarget {
+                provider: ProviderId::OpenAi,
+                provider_model: "gpt-6-luna".to_owned(),
+            },
+            1_789_156_800,
+        ),
     ]);
     let model_routes = ModelRoutingSnapshot::new([
         (
@@ -296,6 +326,13 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
             RouteTarget {
                 provider: ProviderId::OpenAi,
                 provider_model: "text-embedding-3-small".to_owned(),
+            },
+        ),
+        (
+            "decision-default".to_owned(),
+            RouteTarget {
+                provider: ProviderId::OpenAi,
+                provider_model: "gpt-6-luna".to_owned(),
             },
         ),
     ]);
@@ -338,6 +375,71 @@ async fn returns_provider_response() {
     assert_eq!(body["object"], "chat.completion");
     assert_eq!(body["model"], "generation-default");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
+}
+
+#[tokio::test]
+async fn returns_decision_response_and_tracks_usage() {
+    let (state, tracked_tokens) = test_app_state();
+    let request = Request::post("/v1/decisions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "decision-default",
+                "input": "The package arrived with a broken screen.",
+                "questions": [{
+                    "type": "predicate",
+                    "name": "damaged",
+                    "instructions": "Does the customer report a damaged item?"
+                }]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 5);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["model"], "decision-default");
+    assert_eq!(body["answers"][0]["name"], "damaged");
+    assert_eq!(body["answers"][0]["probability"], 0.95);
+    assert_eq!(body["usage"]["total_tokens"], 5);
+}
+
+#[tokio::test]
+async fn returns_decision_provider_error_without_tracking_usage() {
+    let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
+        fail_decision: true,
+        ..Default::default()
+    }) as Arc<dyn Provider>]));
+    let (state, tracked_tokens) = app_state_with(providers);
+    let request = Request::post("/v1/decisions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "decision-default",
+                "input": "hello",
+                "questions": [{
+                    "type": "predicate",
+                    "name": "valid",
+                    "instructions": "Is this input valid?"
+                }]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["message"], "invalid decision input");
 }
 
 #[tokio::test]
@@ -434,6 +536,7 @@ async fn returns_service_unavailable_when_embedding_provider_is_not_configured()
 async fn returns_embedding_provider_error() {
     let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
         fail_embedding: true,
+        ..Default::default()
     }) as Arc<dyn Provider>]));
     let (state, tracked_tokens) = app_state_with(providers);
     let request = Request::post("/v1/embeddings")
