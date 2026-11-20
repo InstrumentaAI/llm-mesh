@@ -1,9 +1,10 @@
-use std::fmt;
+use std::{collections::HashMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 use serde_json::Value;
 use thiserror::Error;
+use uuid::Uuid;
 
 use super::ProviderError;
 use crate::api::v1::models::{
@@ -37,6 +38,14 @@ pub struct ResponseStreamEvent {
 
 /// A lazily consumed stream of normalized Responses API events.
 pub type ResponseEventStream = BoxStream<'static, Result<ResponseStreamEvent, ProviderError>>;
+
+/// Complete set of constructed provider adapters keyed by configured provider UUID.
+pub type ProviderSnapshot = HashMap<Uuid, Arc<dyn Provider>>;
+
+/// Publishes a complete set of provider adapters after every adapter is constructed successfully.
+pub trait ProviderSnapshotPublisher: Send + Sync {
+    fn publish(&self, providers: ProviderSnapshot);
+}
 
 /// Identifies a provider the gateway can route to.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

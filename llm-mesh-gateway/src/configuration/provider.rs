@@ -1,14 +1,21 @@
-use std::sync::Arc;
+use std::{env, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use thiserror::Error;
 use uuid::Uuid;
 
-use crate::stores::{ConfigurationStore, StoredProviderConfigurationRecord};
+use crate::{
+    providers::{
+        OpenAiProvider, OpenAiProviderConfiguration, Provider, ProviderSnapshot,
+        ProviderSnapshotPublisher,
+    },
+    stores::{ConfigurationStore, StoredProviderConfigurationRecord},
+};
 
-use super::ConfigurationSourceError;
+use super::{ConfigurationLoader, ConfigurationLoaderError, ConfigurationSourceError};
 
-/// Provider connection data loaded for a later runtime-construction step.
+/// Provider connection data loaded before constructing a runtime adapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProviderConfigurationRecord {
     pub id: Uuid,
@@ -23,6 +30,34 @@ pub struct ProviderConfigurationRecord {
     pub settings: Value,
 }
 
+/// Invalid provider configuration that prevents a complete adapter snapshot from being built.
+#[derive(Debug, Error)]
+pub enum ProviderConfigurationError {
+    #[error("provider `{provider}` has unsupported type `{provider_type}`")]
+    UnsupportedProvider {
+        provider: String,
+        provider_type: String,
+    },
+    #[error(
+        "credential reference `{credential_reference}` for provider `{provider}` is unavailable"
+    )]
+    CredentialUnavailable {
+        provider: String,
+        credential_reference: String,
+        #[source]
+        source: env::VarError,
+    },
+    #[error("credential reference `{credential_reference}` for provider `{provider}` is empty")]
+    EmptyCredential {
+        provider: String,
+        credential_reference: String,
+    },
+    #[error("provider `{provider}` has invalid timeout `{timeout_ms}` milliseconds")]
+    InvalidTimeout { provider: String, timeout_ms: i32 },
+    #[error("provider `{provider}` setting `api_version` must be a string")]
+    InvalidApiVersion { provider: String },
+}
+
 /// Reads provider connection data without deciding how it is used at runtime.
 #[async_trait]
 pub trait ProviderConfigurationSource: Send + Sync {
@@ -31,9 +66,10 @@ pub trait ProviderConfigurationSource: Send + Sync {
     ) -> Result<Vec<ProviderConfigurationRecord>, ConfigurationSourceError>;
 }
 
-/// Loads provider connection data from its configured source.
+/// Loads provider configuration, constructs enabled adapters, and publishes them together.
 pub struct ProviderConfigurationLoader {
     source: Arc<dyn ProviderConfigurationSource>,
+    publisher: Arc<dyn ProviderSnapshotPublisher>,
 }
 
 struct StoreBackedProviderConfigurationSource {
@@ -79,18 +115,105 @@ impl ProviderConfigurationSource for StoreBackedProviderConfigurationSource {
 }
 
 impl ProviderConfigurationLoader {
-    pub fn new(source: Arc<dyn ProviderConfigurationSource>) -> Self {
-        Self { source }
+    pub fn new(
+        source: Arc<dyn ProviderConfigurationSource>,
+        publisher: Arc<dyn ProviderSnapshotPublisher>,
+    ) -> Self {
+        Self { source, publisher }
     }
 
     /// Creates a provider configuration loader backed by durable configuration storage.
-    pub fn from_store(store: Arc<dyn ConfigurationStore>) -> Self {
-        Self::new(Arc::new(StoreBackedProviderConfigurationSource::new(store)))
+    pub fn from_store(
+        store: Arc<dyn ConfigurationStore>,
+        publisher: Arc<dyn ProviderSnapshotPublisher>,
+    ) -> Self {
+        Self::new(
+            Arc::new(StoreBackedProviderConfigurationSource::new(store)),
+            publisher,
+        )
+    }
+}
+
+/**
+Constructs one concrete provider adapter from a stored connection record.
+
+The credential reference is resolved from the process environment at reload time; secret material
+is never retained in PostgreSQL configuration records or snapshots.
+*/
+fn build_provider(
+    record: &ProviderConfigurationRecord,
+) -> Result<Arc<dyn Provider>, ProviderConfigurationError> {
+    match record.provider_type.trim().to_ascii_lowercase().as_str() {
+        "openai" => {
+            let credential_reference = record.credential_reference.trim();
+            let api_key = env::var(credential_reference).map_err(|source| {
+                ProviderConfigurationError::CredentialUnavailable {
+                    provider: record.name.clone(),
+                    credential_reference: credential_reference.to_owned(),
+                    source,
+                }
+            })?;
+            if api_key.trim().is_empty() {
+                return Err(ProviderConfigurationError::EmptyCredential {
+                    provider: record.name.clone(),
+                    credential_reference: credential_reference.to_owned(),
+                });
+            }
+
+            let timeout = record
+                .timeout_ms
+                .map(|timeout_ms| {
+                    u64::try_from(timeout_ms)
+                        .ok()
+                        .filter(|timeout_ms| *timeout_ms > 0)
+                        .map(Duration::from_millis)
+                        .ok_or_else(|| ProviderConfigurationError::InvalidTimeout {
+                            provider: record.name.clone(),
+                            timeout_ms,
+                        })
+                })
+                .transpose()?;
+            let api_version = match record.settings.get("api_version") {
+                Some(Value::String(api_version)) => Some(api_version.clone()),
+                Some(_) => {
+                    return Err(ProviderConfigurationError::InvalidApiVersion {
+                        provider: record.name.clone(),
+                    });
+                }
+                None => None,
+            };
+            let configuration = OpenAiProviderConfiguration::new(
+                record.base_url.clone(),
+                api_version,
+                api_key,
+                timeout,
+            );
+
+            Ok(Arc::new(OpenAiProvider::new(configuration)))
+        }
+        provider_type => Err(ProviderConfigurationError::UnsupportedProvider {
+            provider: record.name.clone(),
+            provider_type: provider_type.to_owned(),
+        }),
+    }
+}
+
+#[async_trait]
+impl ConfigurationLoader for ProviderConfigurationLoader {
+    fn name(&self) -> &'static str {
+        "providers"
     }
 
-    /// Reads every provider record without publishing or constructing runtime adapters.
-    pub async fn load(&self) -> Result<Vec<ProviderConfigurationRecord>, ConfigurationSourceError> {
-        self.source.load_provider_configurations().await
+    async fn load(&self) -> Result<(), ConfigurationLoaderError> {
+        let records = self.source.load_provider_configurations().await?;
+        let providers = records
+            .iter()
+            .filter(|record| record.enabled)
+            .map(|record| Ok((record.id, build_provider(record)?)))
+            .collect::<Result<ProviderSnapshot, ProviderConfigurationError>>()?;
+
+        self.publisher.publish(providers);
+        Ok(())
     }
 }
 

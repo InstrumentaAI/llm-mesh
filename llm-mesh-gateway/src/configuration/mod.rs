@@ -17,7 +17,8 @@ pub use manager::ConfigurationManager;
 pub use model_catalog::{ModelCatalogConfigurationLoader, ModelCatalogSource};
 pub use model_permissions::{ModelPermissionConfigurationLoader, ModelPermissionSource};
 pub use provider::{
-    ProviderConfigurationLoader, ProviderConfigurationRecord, ProviderConfigurationSource,
+    ProviderConfigurationError, ProviderConfigurationLoader, ProviderConfigurationRecord,
+    ProviderConfigurationSource,
 };
 pub use rate_limit::{RateLimitPolicyConfigurationLoader, RateLimitPolicySource};
 pub use routing::{ModelRoutingConfigurationLoader, ModelRoutingSource};
