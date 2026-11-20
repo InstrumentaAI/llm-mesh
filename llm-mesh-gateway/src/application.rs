@@ -9,7 +9,7 @@ use crate::{
     configuration::{
         AuthenticationConfigurationLoader, BudgetPolicyConfigurationLoader, ConfigurationLoader,
         ConfigurationManager, ConfigurationManagerError, ModelCatalogConfigurationLoader,
-        ModelPermissionConfigurationLoader,
+        ModelPermissionConfigurationLoader, RateLimitPolicyConfigurationLoader,
     },
     routes::router,
     services::BudgetPolicyService,
@@ -87,6 +87,11 @@ impl GatewayApplication {
                 Arc::clone(&store),
                 snapshots.model_permissions(),
             ));
+        let rate_limit_policy_loader: Arc<dyn ConfigurationLoader> =
+            Arc::new(RateLimitPolicyConfigurationLoader::from_store(
+                Arc::clone(&store),
+                snapshots.rate_limit_policies(),
+            ));
         let budget_policy_loader: Arc<dyn ConfigurationLoader> = Arc::new(
             BudgetPolicyConfigurationLoader::from_store(store, budget_policy_service.clone()),
         );
@@ -95,6 +100,7 @@ impl GatewayApplication {
                 authentication_loader,
                 model_catalog_loader,
                 model_permission_loader,
+                rate_limit_policy_loader,
                 budget_policy_loader,
             ],
             CONFIGURATION_RELOAD_INTERVAL,

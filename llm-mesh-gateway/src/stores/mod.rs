@@ -9,6 +9,7 @@ mod usage_factory;
 pub use configuration::{
     ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
     StoredClientAuthenticationRecord, StoredModelCatalogRecord, StoredModelPermissionRecord,
+    StoredRateLimitPolicyRecord,
 };
 pub use postgres::{PostgresConfigurationStore, PostgresConfigurationStoreBuildError};
 pub use redis::RedisUsageStore;

@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{
     ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
     StoredClientAuthenticationRecord, StoredModelCatalogRecord, StoredModelPermissionRecord,
+    StoredRateLimitPolicyRecord,
 };
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
@@ -21,6 +22,7 @@ const LIST_CLIENTS_OPERATION: &str = "list_clients";
 const LOAD_MODEL_CATALOG_OPERATION: &str = "load_model_catalog";
 const LOAD_BUDGET_POLICIES_OPERATION: &str = "load_budget_policies";
 const LOAD_MODEL_PERMISSIONS_OPERATION: &str = "load_model_permissions";
+const LOAD_RATE_LIMIT_POLICIES_OPERATION: &str = "load_rate_limit_policies";
 
 const LIST_CLIENTS_QUERY: &str = r#"
     SELECT
@@ -64,6 +66,18 @@ const LOAD_MODEL_PERMISSIONS_QUERY: &str = r#"
         effect
     FROM client_model_permissions
     ORDER BY client_id, model_id
+"#;
+
+// Phase 1 of the rate-limiting RFC loads only client-wide policies: a client and no model.
+const LOAD_RATE_LIMIT_POLICIES_QUERY: &str = r#"
+    SELECT
+        id,
+        client_id,
+        limit_value,
+        window_seconds
+    FROM rate_limit_policies
+    WHERE enabled AND client_id IS NOT NULL AND model_id IS NULL
+    ORDER BY client_id, window_seconds
 "#;
 
 type ClientRow = (
@@ -233,6 +247,27 @@ impl ConfigurationStore for PostgresConfigurationStore {
                     client_id,
                     model_id,
                     effect,
+                },
+            )
+            .collect())
+    }
+
+    async fn load_rate_limit_policies(
+        &self,
+    ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError> {
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, i64, i32)>(LOAD_RATE_LIMIT_POLICIES_QUERY)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| Self::map_query_error(LOAD_RATE_LIMIT_POLICIES_OPERATION, error))?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, client_id, limit_value, window_seconds)| StoredRateLimitPolicyRecord {
+                    id,
+                    client_id,
+                    limit_value,
+                    window_seconds,
                 },
             )
             .collect())

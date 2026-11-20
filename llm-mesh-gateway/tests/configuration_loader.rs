@@ -24,6 +24,7 @@ use llm_mesh_gateway::{
     stores::{
         ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
         StoredClientAuthenticationRecord, StoredModelCatalogRecord, StoredModelPermissionRecord,
+        StoredRateLimitPolicyRecord,
     },
 };
 use sha2::{Digest, Sha256};
@@ -93,6 +94,12 @@ impl ConfigurationStore for FakeConfigurationStore {
     async fn load_model_permissions(
         &self,
     ) -> Result<Vec<StoredModelPermissionRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn load_rate_limit_policies(
+        &self,
+    ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError> {
         Ok(Vec::new())
     }
 }
