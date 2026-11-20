@@ -4,11 +4,9 @@ use crate::providers::{Provider, ProviderId, ProviderRegistry, default_provider_
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
     ClientIdentitySnapshot, InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
-    InMemoryModelPermissionProvider, InMemoryModelRoutingProvider,
-    InMemoryProviderConfigurationProvider, InMemoryRateLimitPolicyProvider, ModelCatalogSnapshot,
-    ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
-    ProviderConfigurationSnapshot, RateLimitPolicySnapshot, UsageLimitService,
-    default_usage_limit_service,
+    InMemoryModelPermissionProvider, InMemoryModelRoutingProvider, InMemoryRateLimitPolicyProvider,
+    ModelCatalogSnapshot, ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot,
+    PolicyService, RateLimitPolicySnapshot, UsageLimitService, default_usage_limit_service,
 };
 use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
 
@@ -35,7 +33,6 @@ pub struct ConfigurationSnapshotProviders {
     model_catalog: Arc<InMemoryModelCatalogProvider>,
     model_permissions: Arc<InMemoryModelPermissionProvider>,
     rate_limit_policies: Arc<InMemoryRateLimitPolicyProvider>,
-    provider_configurations: Arc<InMemoryProviderConfigurationProvider>,
 }
 
 impl Default for ConfigurationSnapshotProviders {
@@ -55,9 +52,6 @@ impl Default for ConfigurationSnapshotProviders {
             )),
             rate_limit_policies: Arc::new(InMemoryRateLimitPolicyProvider::new(
                 RateLimitPolicySnapshot::default(),
-            )),
-            provider_configurations: Arc::new(InMemoryProviderConfigurationProvider::new(
-                ProviderConfigurationSnapshot::default(),
             )),
         }
     }
@@ -84,10 +78,6 @@ impl ConfigurationSnapshotProviders {
         Arc::clone(&self.rate_limit_policies)
     }
 
-    pub fn provider_configurations(&self) -> Arc<InMemoryProviderConfigurationProvider> {
-        Arc::clone(&self.provider_configurations)
-    }
-
     /// Returns whether every serving provider has published its initial validated snapshot.
     pub fn is_ready(&self) -> bool {
         self.client_identities.is_ready()
@@ -95,7 +85,6 @@ impl ConfigurationSnapshotProviders {
             && self.model_catalog.is_ready()
             && self.model_permissions.is_ready()
             && self.rate_limit_policies.is_ready()
-            && self.provider_configurations.is_ready()
     }
 }
 

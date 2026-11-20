@@ -90,11 +90,11 @@ const LOAD_PROVIDER_CONFIGURATIONS_QUERY: &str = r#"
         base_url,
         credential_reference,
         region,
+        enabled,
         timeout_ms,
         max_retries,
         settings::TEXT
     FROM providers
-    WHERE enabled
     ORDER BY name
 "#;
 
@@ -115,6 +115,7 @@ type ProviderConfigurationRow = (
     Option<String>,
     String,
     Option<String>,
+    bool,
     Option<i32>,
     i32,
     String,
@@ -323,6 +324,7 @@ impl ConfigurationStore for PostgresConfigurationStore {
                     base_url,
                     credential_reference,
                     region,
+                    enabled,
                     timeout_ms,
                     max_retries,
                     settings,
@@ -341,6 +343,7 @@ impl ConfigurationStore for PostgresConfigurationStore {
                         base_url,
                         credential_reference,
                         region,
+                        enabled,
                         timeout_ms,
                         max_retries,
                         settings,

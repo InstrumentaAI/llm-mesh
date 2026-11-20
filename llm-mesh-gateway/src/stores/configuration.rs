@@ -61,6 +61,7 @@ pub struct StoredProviderConfigurationRecord {
     pub base_url: Option<String>,
     pub credential_reference: String,
     pub region: Option<String>,
+    pub enabled: bool,
     pub timeout_ms: Option<i32>,
     pub max_retries: i32,
     pub settings: Value,
