@@ -6,7 +6,8 @@ use uuid::Uuid;
 use super::*;
 use crate::stores::{
     ConfigurationStoreError, StoredBudgetPolicyRecord, StoredClientAuthenticationRecord,
-    StoredModelCatalogRecord, StoredModelPermissionRecord, StoredRateLimitPolicyRecord,
+    StoredModelCatalogRecord, StoredModelPermissionRecord, StoredProviderConfigurationRecord,
+    StoredRateLimitPolicyRecord,
 };
 
 struct StaticConfigurationStore(Vec<StoredRateLimitPolicyRecord>);
@@ -41,6 +42,12 @@ impl ConfigurationStore for StaticConfigurationStore {
         &self,
     ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError> {
         Ok(self.0.clone())
+    }
+
+    async fn load_provider_configurations(
+        &self,
+    ) -> Result<Vec<StoredProviderConfigurationRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
     }
 }
 

@@ -5,7 +5,8 @@ use async_trait::async_trait;
 use super::*;
 use crate::stores::{
     ConfigurationStoreError, StoredBudgetPolicyRecord, StoredClientAuthenticationRecord,
-    StoredModelCatalogRecord, StoredModelPermissionRecord, StoredRateLimitPolicyRecord,
+    StoredModelCatalogRecord, StoredModelPermissionRecord, StoredProviderConfigurationRecord,
+    StoredRateLimitPolicyRecord,
 };
 
 struct StaticConfigurationStore(Vec<StoredModelCatalogRecord>);
@@ -39,6 +40,12 @@ impl ConfigurationStore for StaticConfigurationStore {
     async fn load_rate_limit_policies(
         &self,
     ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn load_provider_configurations(
+        &self,
+    ) -> Result<Vec<StoredProviderConfigurationRecord>, ConfigurationStoreError> {
         Ok(Vec::new())
     }
 }

@@ -1,6 +1,7 @@
 use std::{error::Error as StdError, time::SystemTime};
 
 use async_trait::async_trait;
+use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -49,6 +50,20 @@ pub struct StoredRateLimitPolicyRecord {
     pub client_id: Uuid,
     pub limit_value: i64,
     pub window_seconds: i32,
+}
+
+/// Enabled provider connection retrieved from durable storage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredProviderConfigurationRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub provider_type: String,
+    pub base_url: Option<String>,
+    pub credential_reference: String,
+    pub region: Option<String>,
+    pub timeout_ms: Option<i32>,
+    pub max_retries: i32,
+    pub settings: Value,
 }
 
 /// Backend-independent failures returned by durable configuration storage.
@@ -144,4 +159,8 @@ pub trait ConfigurationStore: Send + Sync {
     async fn load_rate_limit_policies(
         &self,
     ) -> Result<Vec<StoredRateLimitPolicyRecord>, ConfigurationStoreError>;
+
+    async fn load_provider_configurations(
+        &self,
+    ) -> Result<Vec<StoredProviderConfigurationRecord>, ConfigurationStoreError>;
 }
