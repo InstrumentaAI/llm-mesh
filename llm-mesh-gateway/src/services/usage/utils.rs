@@ -12,12 +12,6 @@ pub trait UsageLimitService: Send + Sync {
         client_id: Uuid,
     ) -> Result<Option<RequestLimitContext>, RequestLimitError>;
 
-    /// Placeholder for the future atomic Redis rate-limit check.
-    async fn validate_rate_limit(&self, _client_id: Uuid) -> Result<(), RequestLimitError> {
-        // TODO: Validate RPS together with quota in one atomic Redis operation.
-        Err(RequestLimitError::RateLimitingNotImplemented)
-    }
-
     /// Adds actual provider usage to the current quota window.
     async fn update_usage(
         &self,

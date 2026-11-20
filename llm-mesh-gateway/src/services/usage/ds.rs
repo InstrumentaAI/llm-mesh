@@ -16,8 +16,6 @@ pub struct RequestLimitContext {
 pub enum RequestLimitError {
     #[error("token quota exceeded: current usage is {current}, quota is {quota}")]
     QuotaExceeded { current: u64, quota: u64 },
-    #[error("rate limiting is not implemented")]
-    RateLimitingNotImplemented,
     #[error("provider response did not include token usage")]
     MissingUsage,
     #[error("usage tracking failed: {0}")]

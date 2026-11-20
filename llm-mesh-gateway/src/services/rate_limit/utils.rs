@@ -17,7 +17,13 @@ pub trait RateLimitPolicyProvider: Send + Sync {
     fn current_policies(&self) -> Arc<RateLimitPolicySnapshot>;
 }
 
-/// Admits a request against every rate-limit policy that applies to its client.
+/**
+Admits a request against every rate-limit policy that applies to its client.
+
+This replaces the `validate_rate_limit` placeholder on `UsageLimitService`. The plan is still to
+run the budget pre-check and this check in one Redis call, once the budget usage key shares the
+client's `{client:<uuid>}` hash tag.
+*/
 #[async_trait]
 pub trait RateLimitService: Send + Sync {
     /// Counts the request if its client is under every policy; otherwise returns `Exceeded`.
