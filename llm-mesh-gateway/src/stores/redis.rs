@@ -32,7 +32,8 @@ const INCREMENT_USAGE_SCRIPT: &str = r#"
 /**
 Admission script from §3.5 of the rate-limiting RFC.
 
-KEYS are the counters. ARGV holds, for each key in order, its limit and then its expiry time.
+KEYS holds one counter key per policy; each key stores that policy's request count for the
+current window. ARGV holds, for each key in order, its limit and then its expiry time.
 The first loop checks every counter; the second runs only if all are under their limits and
 increases them, setting the expiry on a key it creates. Returns the 1-based index of the first
 counter at its limit, or 0 when the request is accepted.
