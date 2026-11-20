@@ -4,38 +4,11 @@ use std::{
 };
 
 use async_trait::async_trait;
-use thiserror::Error;
 use uuid::Uuid;
 
-use super::{RateLimitPolicy, RateLimitPolicyProvider};
+use super::ds::{DefaultRateLimitService, RateLimitError, RateLimitPolicy};
+use super::utils::{RateLimitPolicyProvider, RateLimitService};
 use crate::stores::{Admission, RateLimitCounter, RateLimitStore};
-
-/// Failures produced while admitting a request against its client's rate-limit policies.
-#[derive(Debug, Error)]
-pub enum RateLimitError {
-    #[error("rate limit exceeded")]
-    Exceeded {
-        /// Whole seconds until the rejecting policy's window ends, at least 1.
-        retry_after_seconds: u64,
-    },
-    #[error("rate limiting failed: {0}")]
-    Tracking(String),
-    #[error("rate-limit store unavailable: {0}")]
-    Unavailable(String),
-}
-
-/// Admits a request against every rate-limit policy that applies to its client.
-#[async_trait]
-pub trait RateLimitService: Send + Sync {
-    /// Counts the request if its client is under every policy; otherwise returns `Exceeded`.
-    async fn check(&self, client_id: Uuid) -> Result<(), RateLimitError>;
-}
-
-/// Rate-limit service over an in-memory policy snapshot and a shared counter store.
-pub struct DefaultRateLimitService {
-    policies: Arc<dyn RateLimitPolicyProvider>,
-    store: Arc<dyn RateLimitStore>,
-}
 
 impl DefaultRateLimitService {
     pub fn new(policies: Arc<dyn RateLimitPolicyProvider>, store: Arc<dyn RateLimitStore>) -> Self {

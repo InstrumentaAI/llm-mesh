@@ -252,6 +252,34 @@ mod service {
         ));
     }
 
+    // When P2 is the counter reported full, the wait runs to the end of P2's hour, not P1's second.
+    #[tokio::test]
+    async fn rejection_by_the_longer_window_reports_its_longer_wait() {
+        let store = FakeStore::returning(Ok(Admission::Rejected { index: 1 }));
+        let service = service(vec![policy(1, 10, 1), policy(2, 1_000, 3_600)], store);
+
+        // Seconds left in the current hour, read before and after in case the clock ticks.
+        let seconds_left = || 3_600 - unix_now() % 3_600;
+        let before = seconds_left();
+        let error = service.check(CLIENT1).await.unwrap_err();
+        let after = seconds_left();
+
+        let RateLimitError::Exceeded {
+            retry_after_seconds,
+        } = error
+        else {
+            panic!("expected Exceeded, got {error:?}");
+        };
+        assert!([before, after].contains(&retry_after_seconds));
+    }
+
+    fn unix_now() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
     #[tokio::test]
     async fn store_failure_is_unavailable() {
         let store = FakeStore::returning(Err("redis down"));

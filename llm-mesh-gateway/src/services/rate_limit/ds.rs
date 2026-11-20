@@ -1,8 +1,14 @@
-use std::{collections::HashMap, sync::atomic::AtomicBool};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
 use uuid::Uuid;
+
+use super::utils::RateLimitPolicyProvider;
+use crate::stores::RateLimitStore;
 
 /// One validated client-wide limit: at most `limit` requests per `window_seconds`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -67,4 +73,24 @@ Reads and writes use `ArcSwap`, so a request holds the `Arc` it loaded even afte
 pub struct InMemoryRateLimitPolicyProvider {
     pub(super) current: ArcSwap<RateLimitPolicySnapshot>,
     pub(super) has_published: AtomicBool,
+}
+
+/// Failures produced while admitting a request against its client's rate-limit policies.
+#[derive(Debug, Error)]
+pub enum RateLimitError {
+    #[error("rate limit exceeded")]
+    Exceeded {
+        /// Whole seconds until the rejecting policy's window ends, at least 1.
+        retry_after_seconds: u64,
+    },
+    #[error("rate limiting failed: {0}")]
+    Tracking(String),
+    #[error("rate-limit store unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// Rate-limit service over an in-memory policy snapshot and a shared counter store.
+pub struct DefaultRateLimitService {
+    pub(super) policies: Arc<dyn RateLimitPolicyProvider>,
+    pub(super) store: Arc<dyn RateLimitStore>,
 }
