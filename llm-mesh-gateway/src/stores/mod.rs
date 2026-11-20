@@ -2,6 +2,7 @@
 
 mod configuration;
 mod postgres;
+mod rate_limit;
 mod redis;
 mod usage;
 mod usage_factory;
@@ -12,6 +13,7 @@ pub use configuration::{
     StoredRateLimitPolicyRecord,
 };
 pub use postgres::{PostgresConfigurationStore, PostgresConfigurationStoreBuildError};
+pub use rate_limit::{Admission, RateLimitCounter, RateLimitStore};
 pub use redis::RedisUsageStore;
 pub use usage::{RuntimeBudgetPolicy, UsageStore, UsageStoreError};
 pub use usage_factory::{UsageStoreBuildError, default_usage_store};
