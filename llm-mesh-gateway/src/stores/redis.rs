@@ -35,15 +35,23 @@ Admission script from §3.5 of the rate-limiting RFC.
 KEYS holds one counter key per policy; each key stores that policy's request count for the
 current window. ARGV holds, for each key in order, its limit and then its expiry time.
 The first loop checks every counter; the second runs only if all are under their limits and
-increases them, setting the expiry on a key it creates. Returns the 1-based index of the first
-counter at its limit, or 0 when the request is accepted.
+increases them, setting the expiry on a key it creates. Returns 0 when the request is accepted.
+Otherwise returns the 1-based index of the counter at its limit whose window ends last, because
+the request cannot be accepted before that window ends.
 */
 const ADMIT_SCRIPT: &str = r#"
+    local rejected = 0
+    local rejected_expires_at = 0
     for i, key in ipairs(KEYS) do
         local count = tonumber(redis.call('GET', key) or '0')
-        if count >= tonumber(ARGV[2 * i - 1]) then
-            return i
+        local expires_at = tonumber(ARGV[2 * i])
+        if count >= tonumber(ARGV[2 * i - 1]) and expires_at > rejected_expires_at then
+            rejected = i
+            rejected_expires_at = expires_at
         end
+    end
+    if rejected > 0 then
+        return rejected
     end
     for i, key in ipairs(KEYS) do
         local count = redis.call('INCR', key)
