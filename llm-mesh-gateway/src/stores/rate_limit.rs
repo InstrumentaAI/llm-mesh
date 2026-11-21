@@ -18,7 +18,8 @@ pub struct RateLimitCounter {
 pub enum Admission {
     /// Every counter was under its limit, and every counter was increased by one.
     Accepted,
-    /// The counter at this index in the request was at its limit. No counter changed.
+    /// The counter at this index was at its limit, and of all such counters its window ends
+    /// last. No counter changed.
     Rejected { index: usize },
 }
 

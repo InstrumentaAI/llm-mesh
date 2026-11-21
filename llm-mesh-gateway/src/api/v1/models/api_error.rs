@@ -86,15 +86,6 @@ impl ApiError {
                     code: Some("quota_exceeded".to_owned()),
                 },
             ),
-            Self::RequestLimit(error @ RequestLimitError::RateLimitingNotImplemented) => (
-                StatusCode::NOT_IMPLEMENTED,
-                ErrorDetail {
-                    message: error.to_string(),
-                    kind: "not_implemented_error",
-                    param: None,
-                    code: Some("rate_limiting_not_implemented".to_owned()),
-                },
-            ),
             Self::RequestLimit(error @ RequestLimitError::Unavailable(_)) => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 ErrorDetail {
@@ -182,6 +173,3 @@ impl From<RequestLimitError> for ApiError {
         Self::RequestLimit(error)
     }
 }
-
-#[cfg(test)]
-mod tests;
