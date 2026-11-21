@@ -7,14 +7,14 @@ use axum::{
 };
 use llm_mesh_gateway::{
     app_state::AppState,
-    providers::{ProviderId, ProviderRegistry},
+    providers::ProviderId,
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
-        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-        ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
-        RouteTarget, UsageLimitService,
+        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, InMemoryProviderService,
+        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext,
+        RequestLimitError, RouteTarget, UsageLimitService,
     },
 };
 use tower::ServiceExt;
@@ -70,7 +70,7 @@ fn test_app(models: ModelCatalogSnapshot) -> axum::Router {
         Arc::new(authentication_service),
         Arc::new(policy_service),
         Arc::new(TestUsageLimitService),
-        Arc::new(ProviderRegistry::default()),
+        Arc::new(InMemoryProviderService::default()),
     );
 
     router(state)
@@ -80,6 +80,7 @@ fn model(name: &str, created_at: i64) -> (String, RouteTarget, i64) {
     (
         name.to_owned(),
         RouteTarget {
+            provider_id: Uuid::from_u128(1),
             provider: ProviderId::OpenAi,
             provider_model: name.to_owned(),
         },

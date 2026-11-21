@@ -21,6 +21,7 @@ pub struct StoredClientAuthenticationRecord {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredModelCatalogRecord {
     pub model_name: String,
+    pub provider_id: Uuid,
     pub provider_type: String,
     pub created_at: i64,
 }

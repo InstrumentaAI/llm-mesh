@@ -4,6 +4,7 @@ use llm_mesh_gateway::services::{
     ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
 };
 use std::sync::Arc;
+use uuid::Uuid;
 
 fn fallbacks(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
@@ -11,6 +12,7 @@ fn fallbacks(names: &[&str]) -> Vec<String> {
 
 fn target(provider_model: &str) -> RouteTarget {
     RouteTarget {
+        provider_id: Uuid::from_u128(1),
         provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }

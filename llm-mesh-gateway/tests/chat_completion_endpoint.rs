@@ -14,15 +14,15 @@ use llm_mesh_gateway::{
     app_state::AppState,
     providers::{
         ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError,
-        ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
+        ProviderErrorKind, ProviderId, ProviderSnapshot, ResponseEventStream, ResponseStreamEvent,
     },
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
-        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-        ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
-        RouteTarget, UsageLimitService,
+        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, InMemoryProviderService,
+        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext,
+        RequestLimitError, RouteTarget, UsageLimitService,
     },
 };
 use serde_json::json;
@@ -34,6 +34,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
+const PROVIDER_CONNECTION_ID: Uuid = Uuid::from_u128(10);
 
 struct TestUsageLimitService {
     tracked_tokens: Arc<AtomicU64>,
@@ -267,13 +268,14 @@ impl Provider for TestProvider {
 }
 
 fn test_app_state() -> (AppState, Arc<AtomicU64>) {
-    app_state_with(Arc::new(ProviderRegistry::new([
+    app_state_with(ProviderSnapshot::from([(
+        PROVIDER_CONNECTION_ID,
         Arc::new(TestProvider::default()) as Arc<dyn Provider>,
-    ])))
+    )]))
 }
 
-/// Builds the chat fixture over a caller-supplied registry.
-fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>) {
+/// Builds the chat fixture over a caller-supplied provider snapshot.
+fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<AtomicU64>) {
     let tracked_tokens = Arc::new(AtomicU64::new(0));
     let identities = ClientIdentitySnapshot::new([(
         ClientApiKeyHash::from_api_key(TEST_API_KEY),
@@ -291,6 +293,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         (
             "gpt-4o-mini".to_owned(),
             RouteTarget {
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o-mini".to_owned(),
             },
@@ -299,6 +302,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         (
             "text-embedding-3-small".to_owned(),
             RouteTarget {
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "text-embedding-3-small".to_owned(),
             },
@@ -307,6 +311,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         (
             "gpt-6-luna".to_owned(),
             RouteTarget {
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-6-luna".to_owned(),
             },
@@ -317,6 +322,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         (
             "generation-default".to_owned(),
             RouteTarget {
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o-mini".to_owned(),
             },
@@ -324,6 +330,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         (
             "embed-default".to_owned(),
             RouteTarget {
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "text-embedding-3-small".to_owned(),
             },
@@ -331,6 +338,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         (
             "decision-default".to_owned(),
             RouteTarget {
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-6-luna".to_owned(),
             },
@@ -346,7 +354,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         Arc::new(TestUsageLimitService {
             tracked_tokens: Arc::clone(&tracked_tokens),
         }),
-        providers,
+        Arc::new(InMemoryProviderService::new(providers)),
     );
 
     (state, tracked_tokens)
@@ -411,10 +419,13 @@ async fn returns_decision_response_and_tracks_usage() {
 
 #[tokio::test]
 async fn returns_decision_provider_error_without_tracking_usage() {
-    let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
-        fail_decision: true,
-        ..Default::default()
-    }) as Arc<dyn Provider>]));
+    let providers = ProviderSnapshot::from([(
+        PROVIDER_CONNECTION_ID,
+        Arc::new(TestProvider {
+            fail_decision: true,
+            ..Default::default()
+        }) as Arc<dyn Provider>,
+    )]);
     let (state, tracked_tokens) = app_state_with(providers);
     let request = Request::post("/v1/decisions")
         .header("content-type", "application/json")
@@ -513,7 +524,7 @@ async fn rejects_unknown_embedding_model() {
 
 #[tokio::test]
 async fn returns_service_unavailable_when_embedding_provider_is_not_configured() {
-    let (state, tracked_tokens) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let (state, tracked_tokens) = app_state_with(ProviderSnapshot::default());
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -534,10 +545,13 @@ async fn returns_service_unavailable_when_embedding_provider_is_not_configured()
 
 #[tokio::test]
 async fn returns_embedding_provider_error() {
-    let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
-        fail_embedding: true,
-        ..Default::default()
-    }) as Arc<dyn Provider>]));
+    let providers = ProviderSnapshot::from([(
+        PROVIDER_CONNECTION_ID,
+        Arc::new(TestProvider {
+            fail_embedding: true,
+            ..Default::default()
+        }) as Arc<dyn Provider>,
+    )]);
     let (state, tracked_tokens) = app_state_with(providers);
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
@@ -651,10 +665,10 @@ async fn returns_provider_stream_as_sse_and_tracks_usage() {
 
 /// Verifies that routing to a provider with no adapter reports a gateway failure, not a
 /// client error. The catalog is built directly here so the snapshot can name a provider the
-/// registry does not hold.
+/// provider service does not hold.
 #[tokio::test]
 async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
-    let (state, _tracked) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let (state, _tracked) = app_state_with(ProviderSnapshot::default());
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))

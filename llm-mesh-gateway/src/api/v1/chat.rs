@@ -49,7 +49,7 @@ async fn create(
 
     // A routed provider with no adapter is a gateway misconfiguration, not a bad request.
     let provider = state
-        .provider(routed.provider)
+        .provider(routed.provider_id)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
     let limit_context = state

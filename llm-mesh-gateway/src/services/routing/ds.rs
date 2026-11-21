@@ -2,12 +2,14 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::providers::ProviderId;
 
 /// A concrete provider and model an alias or raw name resolves to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteTarget {
+    pub provider_id: Uuid,
     pub provider: ProviderId,
     pub provider_model: String,
 }
@@ -17,7 +19,7 @@ Immutable model aliases consumed by the data-plane routing path.
 
 ```text
 ModelRoutingSnapshot {
-    "openai-small" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+    "openai-small" -> RouteTarget { provider_id, provider: OpenAi, provider_model: "gpt-4o-mini" },
 }
 ```
 */
@@ -30,6 +32,7 @@ pub struct ModelRoutingSnapshot {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelRoutingRecord {
     pub alias: String,
+    pub provider_id: Uuid,
     pub provider: String,
     pub provider_model: String,
 }

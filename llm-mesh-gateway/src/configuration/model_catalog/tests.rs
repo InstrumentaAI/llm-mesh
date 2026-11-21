@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use uuid::Uuid;
 
 use super::*;
 use crate::stores::{
@@ -55,6 +56,7 @@ async fn store_backed_source_maps_catalog_records() {
     let source = StoreBackedModelCatalogSource::new(Arc::new(StaticConfigurationStore(vec![
         StoredModelCatalogRecord {
             model_name: "gpt-4o".to_owned(),
+            provider_id: Uuid::from_u128(1),
             provider_type: "openai".to_owned(),
             created_at: 1_789_156_800,
         },
@@ -66,6 +68,7 @@ async fn store_backed_source_maps_catalog_records() {
         catalog.models,
         vec![RawModelCatalogRecord {
             model: "gpt-4o".to_owned(),
+            provider_id: Uuid::from_u128(1),
             provider: "openai".to_owned(),
             provider_model: "gpt-4o".to_owned(),
             created_at: 1_789_156_800,

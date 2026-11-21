@@ -7,11 +7,10 @@ use axum::{
 };
 use llm_mesh_gateway::{
     app_state::{AppState, ConfigurationSnapshotProviders},
-    providers::ProviderRegistry,
     routes::router,
     services::{
-        RequestLimitContext, RequestLimitError, UsageLimitService, default_authentication_service,
-        default_policy_service,
+        InMemoryProviderService, RequestLimitContext, RequestLimitError, UsageLimitService,
+        default_authentication_service, default_policy_service,
     },
 };
 use tower::ServiceExt;
@@ -72,7 +71,7 @@ fn test_app_state() -> AppState {
         default_authentication_service(),
         default_policy_service(),
         Arc::new(TestUsageLimitService),
-        Arc::new(ProviderRegistry::default()),
+        Arc::new(InMemoryProviderService::default()),
     )
 }
 
@@ -90,6 +89,7 @@ fn loaded_configuration() -> ConfigurationSnapshotProviders {
     configuration
         .rate_limit_policies()
         .replace(Default::default());
+    configuration.providers().replace(Default::default());
     configuration
 }
 
@@ -156,6 +156,9 @@ fn configuration_readiness_tracks_initial_provider_publications() {
     configuration
         .rate_limit_policies()
         .replace(Default::default());
+    assert!(!configuration.is_ready());
+
+    configuration.providers().replace(Default::default());
     assert!(configuration.is_ready());
 
     configuration
@@ -171,7 +174,7 @@ async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable()
         default_authentication_service(),
         default_policy_service(),
         Arc::new(UnavailableUsageLimitService),
-        Arc::new(ProviderRegistry::default()),
+        Arc::new(InMemoryProviderService::default()),
     )
     .with_configuration_snapshot_providers(loaded_configuration());
 

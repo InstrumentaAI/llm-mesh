@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::services::routing::RouteTarget;
 
@@ -14,8 +15,7 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
-    "gpt-4o-mini" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+    "gpt-4o" -> RouteTarget { provider_id, provider: OpenAi, provider_model: "gpt-4o" },
 }
 ```
 */
@@ -34,6 +34,7 @@ pub struct ModelCatalogEntry {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelCatalogRecord {
     pub model: String,
+    pub provider_id: Uuid,
     pub provider: String,
     pub provider_model: String,
     pub created_at: i64,

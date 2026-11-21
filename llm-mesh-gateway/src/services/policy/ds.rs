@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::providers::ProviderId;
 use crate::services::model_catalog::ModelCatalogProvider;
@@ -9,6 +10,7 @@ use crate::services::routing::{ModelRoutingProvider, RouteTarget};
 /// A requested model resolved to its concrete provider target.
 #[derive(Debug)]
 pub struct RoutedModel {
+    pub provider_id: Uuid,
     pub provider: ProviderId,
     pub provider_model: String,
     /// Fallback targets resolved in order; not yet executed on failure. See

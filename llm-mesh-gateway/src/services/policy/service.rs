@@ -81,6 +81,7 @@ impl PolicyService for ModelRoutingPolicyService {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(RoutedModel {
+            provider_id: primary.provider_id,
             provider: primary.provider,
             provider_model: primary.provider_model,
             model_fallbacks,

@@ -5,6 +5,7 @@ mod budget;
 mod model_catalog;
 mod model_permissions;
 mod policy;
+mod provider;
 mod rate_limit;
 mod routing;
 mod usage;
@@ -36,6 +37,7 @@ pub use policy::{
     AvailableModel, ModelRoutingPolicyService, PolicyError, PolicyService, RoutedModel,
     default_policy_service,
 };
+pub use provider::{InMemoryProviderService, ProviderService};
 pub use rate_limit::{
     InMemoryRateLimitPolicyProvider, RateLimitPolicy, RateLimitPolicyProvider,
     RateLimitPolicySnapshot, RateLimitPolicySnapshotError, RateLimitPolicySnapshotPublisher,
