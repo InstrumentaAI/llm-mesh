@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     providers::{
-        OpenAiProvider, OpenAiProviderConfiguration, Provider, ProviderSnapshot,
+        OpenAiProvider, OpenAiProviderConfiguration, Provider, ProviderId, ProviderSnapshot,
         ProviderSnapshotPublisher,
     },
     stores::{ConfigurationStore, StoredProviderConfigurationRecord},
@@ -143,8 +143,15 @@ is never retained in PostgreSQL configuration records or snapshots.
 fn build_provider(
     record: &ProviderConfigurationRecord,
 ) -> Result<Arc<dyn Provider>, ProviderConfigurationError> {
-    match record.provider_type.trim().to_ascii_lowercase().as_str() {
-        "openai" => {
+    let provider_id = ProviderId::try_from(record.provider_type.as_str()).map_err(|_| {
+        ProviderConfigurationError::UnsupportedProvider {
+            provider: record.name.clone(),
+            provider_type: record.provider_type.clone(),
+        }
+    })?;
+
+    match provider_id {
+        ProviderId::OpenAi => {
             let credential_reference = record.credential_reference.trim();
             let api_key = env::var(credential_reference).map_err(|source| {
                 ProviderConfigurationError::CredentialUnavailable {
@@ -191,10 +198,6 @@ fn build_provider(
 
             Ok(Arc::new(OpenAiProvider::new(configuration)))
         }
-        provider_type => Err(ProviderConfigurationError::UnsupportedProvider {
-            provider: record.name.clone(),
-            provider_type: provider_type.to_owned(),
-        }),
     }
 }
 
