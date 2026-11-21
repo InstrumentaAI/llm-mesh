@@ -4,6 +4,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use serde_json::Value;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use thiserror::Error;
 use time::OffsetDateTime;
@@ -12,7 +13,7 @@ use uuid::Uuid;
 use super::{
     ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
     StoredClientAuthenticationRecord, StoredModelCatalogRecord, StoredModelPermissionRecord,
-    StoredRateLimitPolicyRecord,
+    StoredProviderConfigurationRecord, StoredRateLimitPolicyRecord,
 };
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
@@ -23,6 +24,7 @@ const LOAD_MODEL_CATALOG_OPERATION: &str = "load_model_catalog";
 const LOAD_BUDGET_POLICIES_OPERATION: &str = "load_budget_policies";
 const LOAD_MODEL_PERMISSIONS_OPERATION: &str = "load_model_permissions";
 const LOAD_RATE_LIMIT_POLICIES_OPERATION: &str = "load_rate_limit_policies";
+const LOAD_PROVIDER_CONFIGURATIONS_OPERATION: &str = "load_provider_configurations";
 
 const LIST_CLIENTS_QUERY: &str = r#"
     SELECT
@@ -80,6 +82,22 @@ const LOAD_RATE_LIMIT_POLICIES_QUERY: &str = r#"
     ORDER BY client_id, window_seconds
 "#;
 
+const LOAD_PROVIDER_CONFIGURATIONS_QUERY: &str = r#"
+    SELECT
+        id,
+        name,
+        provider_type,
+        base_url,
+        credential_reference,
+        region,
+        enabled,
+        timeout_ms,
+        max_retries,
+        settings::TEXT
+    FROM providers
+    ORDER BY name
+"#;
+
 type ClientRow = (
     Uuid,
     String,
@@ -88,6 +106,19 @@ type ClientRow = (
     Vec<u8>,
     Option<OffsetDateTime>,
     Option<OffsetDateTime>,
+);
+
+type ProviderConfigurationRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    bool,
+    Option<i32>,
+    i32,
+    String,
 );
 
 /// PostgreSQL implementation of the durable configuration-store boundary.
@@ -271,5 +302,54 @@ impl ConfigurationStore for PostgresConfigurationStore {
                 },
             )
             .collect())
+    }
+
+    async fn load_provider_configurations(
+        &self,
+    ) -> Result<Vec<StoredProviderConfigurationRecord>, ConfigurationStoreError> {
+        let rows =
+            sqlx::query_as::<_, ProviderConfigurationRow>(LOAD_PROVIDER_CONFIGURATIONS_QUERY)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|error| {
+                    Self::map_query_error(LOAD_PROVIDER_CONFIGURATIONS_OPERATION, error)
+                })?;
+
+        rows.into_iter()
+            .map(
+                |(
+                    id,
+                    name,
+                    provider_type,
+                    base_url,
+                    credential_reference,
+                    region,
+                    enabled,
+                    timeout_ms,
+                    max_retries,
+                    settings,
+                )| {
+                    let settings = serde_json::from_str::<Value>(&settings).map_err(|error| {
+                        ConfigurationStoreError::invalid_data(
+                            LOAD_PROVIDER_CONFIGURATIONS_OPERATION,
+                            error,
+                        )
+                    })?;
+
+                    Ok(StoredProviderConfigurationRecord {
+                        id,
+                        name,
+                        provider_type,
+                        base_url,
+                        credential_reference,
+                        region,
+                        enabled,
+                        timeout_ms,
+                        max_retries,
+                        settings,
+                    })
+                },
+            )
+            .collect()
     }
 }

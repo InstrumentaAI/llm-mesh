@@ -10,7 +10,7 @@ mod usage_factory;
 pub use configuration::{
     ConfigurationStore, ConfigurationStoreError, StoredBudgetPolicyRecord,
     StoredClientAuthenticationRecord, StoredModelCatalogRecord, StoredModelPermissionRecord,
-    StoredRateLimitPolicyRecord,
+    StoredProviderConfigurationRecord, StoredRateLimitPolicyRecord,
 };
 pub use postgres::{PostgresConfigurationStore, PostgresConfigurationStoreBuildError};
 pub use rate_limit::{Admission, RateLimitCounter, RateLimitStore};

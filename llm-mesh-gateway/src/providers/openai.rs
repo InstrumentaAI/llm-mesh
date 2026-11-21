@@ -27,6 +27,21 @@ pub struct OpenAiProviderConfiguration {
 }
 
 impl OpenAiProviderConfiguration {
+    /// Creates OpenAI runtime configuration, applying provider defaults where values are absent.
+    pub(crate) fn new(
+        base_url: Option<String>,
+        api_version: Option<String>,
+        api_key: String,
+        timeout: Option<Duration>,
+    ) -> Self {
+        Self {
+            base_url: base_url.unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_owned()),
+            api_version,
+            api_key,
+            timeout: timeout.unwrap_or(Duration::from_secs(DEFAULT_OPENAI_TIMEOUT_SECONDS)),
+        }
+    }
+
     /**
     Loads the OpenAI configuration from the process environment.
 
@@ -39,13 +54,12 @@ impl OpenAiProviderConfiguration {
             return None;
         }
 
-        Some(Self {
-            base_url: env::var("OPENAI_BASE_URL")
-                .unwrap_or_else(|_| DEFAULT_OPENAI_BASE_URL.to_owned()),
-            api_version: env::var("OPENAI_API_VERSION").ok(),
+        Some(Self::new(
+            env::var("OPENAI_BASE_URL").ok(),
+            env::var("OPENAI_API_VERSION").ok(),
             api_key,
-            timeout: Duration::from_secs(DEFAULT_OPENAI_TIMEOUT_SECONDS),
-        })
+            None,
+        ))
     }
 }
 

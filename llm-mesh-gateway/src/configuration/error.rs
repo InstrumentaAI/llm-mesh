@@ -9,6 +9,8 @@ use crate::services::{
 };
 use crate::stores::ConfigurationStoreError;
 
+use super::provider::ProviderConfigurationError;
+
 /**
 Failure returned by any external configuration source.
 
@@ -100,6 +102,8 @@ pub enum ConfigurationLoaderError {
     BudgetPolicyPublication(#[from] BudgetPolicyPublicationError),
     #[error("loaded rate-limit policy configuration is invalid: {0}")]
     InvalidRateLimitPolicySnapshot(#[from] RateLimitPolicySnapshotError),
+    #[error("loaded provider configuration is invalid: {0}")]
+    InvalidProviderConfiguration(#[from] ProviderConfigurationError),
 }
 
 /** Failures produced while constructing the configuration manager. */
