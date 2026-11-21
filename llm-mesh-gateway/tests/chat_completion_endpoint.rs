@@ -744,3 +744,31 @@ async fn returns_service_unavailable_when_the_rate_limit_store_is_unreachable() 
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["error"]["code"], "rate_limit_store_unavailable");
 }
+
+/// Embeddings runs the same rate-limit check as chat: 429 with `Retry-After`, no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_for_embeddings_when_the_rate_limit_is_exceeded() {
+    let (state, tracked_tokens) = app_state_with(
+        test_provider_registry(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "embed-default",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+}
