@@ -45,6 +45,7 @@ with the other signals.
 - Expose metrics in Prometheus/OpenMetrics format.
 - Allow Prometheus and Datadog to consume the same gateway output.
 - Measure the complete request lifecycle, including streaming and fallback.
+- Allow operators to filter request, latency, usage, and policy metrics by authenticated client.
 - Provide enough data to separate gateway overhead from upstream provider latency.
 - Keep metric recording local and non-blocking on the request path.
 - Prevent unbounded metric cardinality.
@@ -57,7 +58,7 @@ with the other signals.
 - Operating Prometheus, Datadog, Grafana, or an OpenTelemetry Collector for users.
 - Sending telemetry directly to a vendor from the request path.
 - Using metrics as a billing ledger or exact per-client usage record.
-- Putting API keys, request IDs, client IDs, prompts, responses, or error messages in labels.
+- Putting API keys, request IDs, prompts, responses, or error messages in labels.
 - Replacing structured logs with metrics.
 - Defining durable audit-event storage and delivery guarantees.
 - Requiring distributed tracing in the first metrics implementation.
@@ -76,8 +77,10 @@ The gateway has four related but distinct observability signals:
 | Traces | One request's path through gateway components | Authentication, routing, Redis, provider attempt |
 | Audit and usage events | Durable business and governance records | Client, selected model, token usage, final outcome |
 
-Metrics are bounded aggregates. Per-client reporting and exact usage reconciliation belong in
-durable audit and usage events, not metric labels.
+Metrics are bounded aggregates. Because gateway clients represent a controlled set of teams,
+services, automations, or directly authenticated users, selected request-level metrics include the
+authenticated client as a bounded dimension. Exact usage reconciliation still belongs in durable
+audit and usage events rather than scraped counters.
 
 ### 3.2 Architecture
 
@@ -158,7 +161,9 @@ The endpoint:
 - Is not protected by client API-key authentication.
 - Is excluded from request-volume and request-latency metrics to avoid self-observation loops.
 - Is intended for internal infrastructure and must not be exposed through the public ingress.
-- Does not include prompts, responses, credentials, client identifiers, or request identifiers.
+- May include authenticated client UUIDs and configured client names, so it is treated as an
+  internal operational endpoint.
+- Does not include prompts, responses, credentials, or request identifiers.
 
 The initial implementation can use the gateway's existing listener. A separate administrative
 listener can be added later if deployments cannot reliably restrict the route at the ingress or
@@ -180,6 +185,8 @@ include:
 - `route`: the matched route template, never the raw URL.
 - `method`: the bounded HTTP method.
 - `status_code`: the numeric HTTP response status.
+- `client_id`: the UUID of the authenticated gateway client.
+- `client_name`: the unique configured name of the authenticated gateway client.
 - `provider`: the configured provider type.
 - `model`: the resolved, catalog-controlled provider model when explicitly approved.
 - `outcome`: a bounded result such as `success`, `rejected`, `timeout`, `cancelled`, or `error`.
@@ -190,24 +197,56 @@ include:
 The following values are forbidden as metric labels:
 
 - API keys or credential references.
-- Client or user identifiers.
+- End-user identifiers that were not established by gateway authentication.
 - Request, response, or trace identifiers.
 - Prompts, response content, or arbitrary headers.
 - Raw URLs or query strings.
 - Free-form error messages.
 - Arbitrary provider response fields.
 
-Request IDs and trace IDs belong in logs and traces. Client-level usage belongs in durable usage
-events.
+Client labels are populated only from `AuthenticatedClient`; they are never copied from an
+arbitrary request field. A client row with `client_type = 'user'` is therefore supported, but an
+end user hidden behind a service client is not separately identifiable. Request IDs and trace IDs
+belong in logs and traces.
+
+#### Client-scoped views
+
+Request-level metrics include both `client_id` and `client_name`. The UUID keeps identity stable;
+the name makes Prometheus, Grafana, and Datadog filtering understandable to operators. Client names
+are unique in PostgreSQL, but renaming a client creates a new historical `client_name` series. The
+UUID still links the series before and after the rename.
+
+The gateway uses these sentinel values when no authenticated client exists:
+
+| Request | `client_id` | `client_name` |
+|---|---|---|
+| Protected route with invalid or missing credentials | `unauthenticated` | `unauthenticated` |
+| Public operational route such as `/health` | `not_applicable` | `not_applicable` |
+
+One client-labelled metric supports both client and overall views. The gateway does not emit a
+duplicate overall counter:
+
+```promql
+# Overall request rate
+sum(rate(llm_mesh_http_requests_total[5m]))
+
+# Request rate by client
+sum by (client_id, client_name) (rate(llm_mesh_http_requests_total[5m]))
+```
+
+Client labels apply only to data-plane request, provider, policy, usage, fallback, and streaming
+metrics. Configuration, Redis, PostgreSQL, process, and runtime metrics remain client-agnostic.
+Scraped client metrics are suitable for operational dashboards, but durable usage events remain
+the source for billing, reconciliation, and exact historical reporting.
 
 ### 3.6 Initial metric contract
 
 #### HTTP lifecycle
 
 ```text
-llm_mesh_http_requests_total{route,method,status_code}
-llm_mesh_http_request_duration_seconds{route,method}
-llm_mesh_http_requests_in_flight{route}
+llm_mesh_http_requests_total{client_id,client_name,route,method,status_code}
+llm_mesh_http_request_duration_seconds{client_id,client_name,route,method}
+llm_mesh_http_requests_in_flight{client_id,client_name,route}
 ```
 
 `http_request_duration_seconds` measures until the response body completes or the client
@@ -217,9 +256,9 @@ the stream lifetime.
 #### Provider lifecycle
 
 ```text
-llm_mesh_provider_requests_total{api,provider,model,outcome}
-llm_mesh_provider_request_duration_seconds{api,provider,model,outcome}
-llm_mesh_gateway_overhead_duration_seconds{api,outcome}
+llm_mesh_provider_requests_total{client_id,client_name,api,provider,model,outcome}
+llm_mesh_provider_request_duration_seconds{client_id,client_name,api,provider,model,outcome}
+llm_mesh_gateway_overhead_duration_seconds{client_id,client_name,api,outcome}
 ```
 
 One provider attempt increments `provider_requests_total`, including each fallback attempt.
@@ -230,19 +269,20 @@ gateway work outside provider waiting where the request path can calculate it re
 
 ```text
 llm_mesh_authentication_failures_total{reason}
-llm_mesh_policy_rejections_total{api,policy,reason}
-llm_mesh_fallback_attempts_total{api,outcome}
-llm_mesh_fallback_exhausted_total{api}
+llm_mesh_policy_rejections_total{client_id,client_name,api,policy,reason}
+llm_mesh_fallback_attempts_total{client_id,client_name,api,outcome}
+llm_mesh_fallback_exhausted_total{client_id,client_name,api}
 ```
 
 `policy` is a bounded value such as `model_permission`, `rate_limit`, or `quota`. A rate-limit or
 quota rejection increments both the HTTP response metric and the policy metric; the two serve
-different operational questions.
+different operational questions. Authentication failures have no authenticated identity and use
+their dedicated client-agnostic metric.
 
 #### Usage
 
 ```text
-llm_mesh_tokens_total{api,provider,model,direction}
+llm_mesh_tokens_total{client_id,client_name,api,provider,model,direction}
 ```
 
 `direction` is `input` or `output`. Tokens are recorded only when the provider reports valid usage.
@@ -252,9 +292,9 @@ provider usage, and scrape timing can make it incomplete.
 #### Streaming
 
 ```text
-llm_mesh_stream_time_to_first_event_seconds{api,provider,model}
-llm_mesh_stream_duration_seconds{api,provider,model,outcome}
-llm_mesh_stream_disconnects_total{api}
+llm_mesh_stream_time_to_first_event_seconds{client_id,client_name,api,provider,model}
+llm_mesh_stream_duration_seconds{client_id,client_name,api,provider,model,outcome}
+llm_mesh_stream_disconnects_total{client_id,client_name,api}
 ```
 
 The first-event metric measures from the beginning of the provider attempt until the first
@@ -337,8 +377,12 @@ Metric recording must not perform network or disk I/O. Histograms use predefined
 to gateway and provider latency rather than creating client-side quantiles.
 
 Before adding a label, the implementation must establish its maximum expected cardinality. The
-product of all labels on one metric must remain operationally bounded. In particular, adding
-`client_id` would make one time series per client and is prohibited.
+product of all labels on one metric must remain operationally bounded. Client identity is an
+intentional exception to a general preference for low-cardinality dimensions: gateway clients are
+expected to represent a bounded catalog of teams and services rather than every developer using
+those services. Client labels are therefore permitted only on the request-level metrics listed in
+this RFC. If the product model moves toward large numbers of individual end-user credentials, this
+decision must be revisited.
 
 The implementation should benchmark the HTTP-only and streaming paths with metrics enabled and
 disabled. The RFC does not set a final overhead target; selecting that target is an unresolved
@@ -392,6 +436,8 @@ later phase without also implementing their lifecycle and cardinality rules.
 
 - Every instrument adds code paths and tests that must remain aligned with gateway behavior.
 - Poor label choices can create excessive time-series cardinality and monitoring cost.
+- Client labels multiply request-level series by the number of configured clients.
+- Client names are visible to internal metric collectors, and renames split name-based history.
 - `/metrics` exposes operational details and must remain off the public ingress.
 - Per-process counters reset when a pod restarts; collectors must aggregate across pods and time.
 - Scraped metrics can miss increments immediately before a crash and are unsuitable for billing.
@@ -462,9 +508,10 @@ cleanup is required.
 3. Should metrics be enabled by default in every environment?
 4. Is the resolved `model` label acceptable, or should model-level aggregation happen only in
    durable usage data?
-5. Which histogram boundaries represent expected gateway, provider, and streaming latency?
-6. What maximum metric-recording overhead is acceptable in latency and throughput benchmarks?
-7. Which process and Tokio runtime metrics should be enabled initially?
-8. Should gateway overhead be recorded directly, derived from traces, or both?
-9. Which initial dashboards and alerts are required before production readiness?
-10. Should distributed tracing be part of V1 or follow after the metrics phases?
+5. What client-catalog size and total time-series count should trigger a cardinality review?
+6. Which histogram boundaries represent expected gateway, provider, and streaming latency?
+7. What maximum metric-recording overhead is acceptable in latency and throughput benchmarks?
+8. Which process and Tokio runtime metrics should be enabled initially?
+9. Should gateway overhead be recorded directly, derived from traces, or both?
+10. Which initial dashboards and alerts are required before production readiness?
+11. Should distributed tracing be part of V1 or follow after the metrics phases?
