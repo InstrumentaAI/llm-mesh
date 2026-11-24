@@ -21,8 +21,8 @@ use llm_mesh_gateway::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-        ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
-        RouteTarget, UsageLimitService,
+        ModelRoutingPolicyService, ModelRoutingSnapshot, RateLimitError, RateLimitService,
+        RequestLimitContext, RequestLimitError, RouteTarget, UsageLimitService, no_rate_limits,
     },
 };
 use serde_json::json;
@@ -266,14 +266,31 @@ impl Provider for TestProvider {
     }
 }
 
-fn test_app_state() -> (AppState, Arc<AtomicU64>) {
-    app_state_with(Arc::new(ProviderRegistry::new([
-        Arc::new(TestProvider::default()) as Arc<dyn Provider>,
-    ])))
+/// Rejects every request with the given rate-limit error.
+struct RejectingRateLimitService(fn() -> RateLimitError);
+
+#[async_trait]
+impl RateLimitService for RejectingRateLimitService {
+    async fn check(&self, _client_id: Uuid) -> Result<(), RateLimitError> {
+        Err((self.0)())
+    }
 }
 
-/// Builds the chat fixture over a caller-supplied registry.
-fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>) {
+fn test_provider_registry() -> Arc<ProviderRegistry> {
+    Arc::new(ProviderRegistry::new([
+        Arc::new(TestProvider::default()) as Arc<dyn Provider>
+    ]))
+}
+
+fn test_app_state() -> (AppState, Arc<AtomicU64>) {
+    app_state_with(test_provider_registry(), no_rate_limits())
+}
+
+/// Builds the chat fixture over a caller-supplied registry and rate-limit service.
+fn app_state_with(
+    providers: Arc<ProviderRegistry>,
+    rate_limit_service: Arc<dyn RateLimitService>,
+) -> (AppState, Arc<AtomicU64>) {
     let tracked_tokens = Arc::new(AtomicU64::new(0));
     let identities = ClientIdentitySnapshot::new([(
         ClientApiKeyHash::from_api_key(TEST_API_KEY),
@@ -346,6 +363,7 @@ fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<AtomicU64>
         Arc::new(TestUsageLimitService {
             tracked_tokens: Arc::clone(&tracked_tokens),
         }),
+        rate_limit_service,
         providers,
     );
 
@@ -415,7 +433,7 @@ async fn returns_decision_provider_error_without_tracking_usage() {
         fail_decision: true,
         ..Default::default()
     }) as Arc<dyn Provider>]));
-    let (state, tracked_tokens) = app_state_with(providers);
+    let (state, tracked_tokens) = app_state_with(providers, no_rate_limits());
     let request = Request::post("/v1/decisions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -513,7 +531,8 @@ async fn rejects_unknown_embedding_model() {
 
 #[tokio::test]
 async fn returns_service_unavailable_when_embedding_provider_is_not_configured() {
-    let (state, tracked_tokens) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let (state, tracked_tokens) =
+        app_state_with(Arc::new(ProviderRegistry::default()), no_rate_limits());
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -538,7 +557,7 @@ async fn returns_embedding_provider_error() {
         fail_embedding: true,
         ..Default::default()
     }) as Arc<dyn Provider>]));
-    let (state, tracked_tokens) = app_state_with(providers);
+    let (state, tracked_tokens) = app_state_with(providers, no_rate_limits());
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -654,7 +673,7 @@ async fn returns_provider_stream_as_sse_and_tracks_usage() {
 /// registry does not hold.
 #[tokio::test]
 async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
-    let (state, _tracked) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let (state, _tracked) = app_state_with(Arc::new(ProviderRegistry::default()), no_rate_limits());
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -670,4 +689,86 @@ async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+fn chat_request() -> Request<Body> {
+    Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "gpt-4o-mini",
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap()
+}
+
+/// Verifies the §3.6 rejection: 429, `rate_limit_exceeded`, `Retry-After`, and no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_when_the_rate_limit_is_exceeded() {
+    let (state, tracked_tokens) = app_state_with(
+        test_provider_registry(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+
+    let response = router(state).oneshot(chat_request()).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["type"], "rate_limit_error");
+    assert_eq!(body["error"]["code"], "rate_limit_exceeded");
+}
+
+/// Verifies that the gateway fails closed when the rate-limit store is unreachable (§3.7).
+#[tokio::test]
+async fn returns_service_unavailable_when_the_rate_limit_store_is_unreachable() {
+    let (state, _tracked) = app_state_with(
+        test_provider_registry(),
+        Arc::new(RejectingRateLimitService(|| {
+            RateLimitError::Unavailable("redis down".to_owned())
+        })),
+    );
+
+    let response = router(state).oneshot(chat_request()).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(response.headers().get("retry-after").is_none());
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["code"], "rate_limit_store_unavailable");
+}
+
+/// Embeddings runs the same rate-limit check as chat: 429 with `Retry-After`, no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_for_embeddings_when_the_rate_limit_is_exceeded() {
+    let (state, tracked_tokens) = app_state_with(
+        test_provider_registry(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "embed-default",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
 }

@@ -4,7 +4,7 @@ use redis::RedisError;
 use thiserror::Error;
 use tracing::info;
 
-use super::{RedisUsageStore, UsageStore};
+use super::{RateLimitStore, RedisUsageStore, UsageStore};
 
 const USAGE_STORE_TYPE_ENV: &str = "USAGE_STORE_TYPE";
 const DEFAULT_USAGE_STORE_TYPE: &str = "redis";
@@ -48,6 +48,28 @@ impl FromStr for UsageStoreType {
         match value.trim().to_ascii_lowercase().as_str() {
             "redis" => Ok(Self::Redis),
             _ => Err(UsageStoreBuildError::UnsupportedStoreType(value.to_owned())),
+        }
+    }
+}
+
+/// The two views of the one shared runtime store: token usage and rate-limit counters.
+pub struct RuntimeStores {
+    pub usage: Arc<dyn UsageStore>,
+    pub rate_limit: Arc<dyn RateLimitStore>,
+}
+
+/// Constructs the configured runtime store once and returns both of its views.
+pub async fn default_runtime_stores() -> Result<RuntimeStores, UsageStoreBuildError> {
+    let store_type = UsageStoreType::from_env()?;
+    info!(store_type = store_type.as_str(), "selected usage store");
+
+    match store_type {
+        UsageStoreType::Redis => {
+            let store = Arc::new(RedisUsageStore::new().await?);
+            Ok(RuntimeStores {
+                usage: Arc::clone(&store) as Arc<dyn UsageStore>,
+                rate_limit: store,
+            })
         }
     }
 }

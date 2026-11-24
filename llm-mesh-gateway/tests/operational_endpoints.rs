@@ -11,7 +11,7 @@ use llm_mesh_gateway::{
     routes::router,
     services::{
         RequestLimitContext, RequestLimitError, UsageLimitService, default_authentication_service,
-        default_policy_service,
+        default_policy_service, no_rate_limits,
     },
 };
 use tower::ServiceExt;
@@ -72,6 +72,7 @@ fn test_app_state() -> AppState {
         default_authentication_service(),
         default_policy_service(),
         Arc::new(TestUsageLimitService),
+        no_rate_limits(),
         Arc::new(ProviderRegistry::default()),
     )
 }
@@ -171,6 +172,7 @@ async fn readiness_returns_service_unavailable_when_usage_store_is_unreachable()
         default_authentication_service(),
         default_policy_service(),
         Arc::new(UnavailableUsageLimitService),
+        no_rate_limits(),
         Arc::new(ProviderRegistry::default()),
     )
     .with_configuration_snapshot_providers(loaded_configuration());

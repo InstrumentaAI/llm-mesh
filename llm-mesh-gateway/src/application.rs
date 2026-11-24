@@ -15,7 +15,7 @@ use crate::{
     services::BudgetPolicyService,
     stores::{
         ConfigurationStore, PostgresConfigurationStore, PostgresConfigurationStoreBuildError,
-        UsageStoreBuildError, default_usage_store,
+        UsageStoreBuildError, default_runtime_stores,
     },
 };
 
@@ -64,9 +64,9 @@ impl GatewayApplication {
     */
     pub async fn from_defaults(address: SocketAddr) -> Result<Self, GatewayApplicationError> {
         let store: Arc<dyn ConfigurationStore> = Arc::new(PostgresConfigurationStore::from_env()?);
-        let usage_store = default_usage_store().await?;
+        let stores = default_runtime_stores().await?;
         let snapshots = ConfigurationSnapshotProviders::default();
-        let budget_policy_service = Arc::new(BudgetPolicyService::new(Arc::clone(&usage_store)));
+        let budget_policy_service = Arc::new(BudgetPolicyService::new(Arc::clone(&stores.usage)));
 
         // Routing currently contains aliases only. Until aliases have durable storage, an empty
         // snapshot is the complete valid routing configuration.
@@ -105,9 +105,8 @@ impl GatewayApplication {
             ],
             CONFIGURATION_RELOAD_INTERVAL,
         )?;
-        let state =
-            AppState::from_defaults_with_configuration_and_usage_store(snapshots, usage_store)
-                .with_budget_policy_service(budget_policy_service);
+        let state = AppState::from_defaults_with_configuration_and_stores(snapshots, stores)
+            .with_budget_policy_service(budget_policy_service);
         Ok(Self::new(state, configuration, address))
     }
 

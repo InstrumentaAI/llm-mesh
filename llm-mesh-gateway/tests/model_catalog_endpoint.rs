@@ -14,7 +14,7 @@ use llm_mesh_gateway::{
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
         ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
-        RouteTarget, UsageLimitService,
+        RouteTarget, UsageLimitService, no_rate_limits,
     },
 };
 use tower::ServiceExt;
@@ -70,6 +70,7 @@ fn test_app(models: ModelCatalogSnapshot) -> axum::Router {
         Arc::new(authentication_service),
         Arc::new(policy_service),
         Arc::new(TestUsageLimitService),
+        no_rate_limits(),
         Arc::new(ProviderRegistry::default()),
     );
 
