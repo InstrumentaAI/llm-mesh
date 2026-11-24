@@ -772,3 +772,36 @@ async fn returns_too_many_requests_for_embeddings_when_the_rate_limit_is_exceede
     assert_eq!(response.headers()["retry-after"], "7");
     assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
 }
+
+/// Decisions runs the same rate-limit check as chat: 429 with `Retry-After`, no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_for_decisions_when_the_rate_limit_is_exceeded() {
+    let (state, tracked_tokens) = app_state_with(
+        test_provider_registry(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+    let request = Request::post("/v1/decisions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "decision-default",
+                "input": "The package arrived with a broken screen.",
+                "questions": [{
+                    "type": "predicate",
+                    "name": "damaged",
+                    "instructions": "Does the customer report a damaged item?"
+                }]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+}
