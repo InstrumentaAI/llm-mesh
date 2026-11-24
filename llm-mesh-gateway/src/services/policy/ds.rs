@@ -55,6 +55,7 @@ model-catalog snapshots, per the model-routing-and-aliasing RFC.
 ModelRoutingPolicyService {
     routing_provider: Arc(dyn ModelRoutingProvider),
     catalog_provider: Arc(dyn ModelCatalogProvider),
+    permission_provider: Arc(dyn ModelPermissionProvider),
 }
 ```
 */

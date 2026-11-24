@@ -7,7 +7,8 @@ use llm_mesh_gateway::{
         ModelCatalogSource, ModelRoutingConfigurationLoader, ModelRoutingSource,
     },
     services::{
-        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshotError,
+        InMemoryModelCatalogProvider, InMemoryModelPermissionProvider,
+        InMemoryModelRoutingProvider, ModelCatalogSnapshotError, ModelPermissionSnapshot,
         ModelRoutingPolicyService, ModelRoutingSnapshotError, PolicyService, RawModelCatalogRecord,
         RawModelCatalogSnapshot, RawModelRoutingRecord, RawModelRoutingSnapshot,
         build_model_catalog_snapshot, build_model_routing_snapshot,
@@ -58,7 +59,13 @@ async fn routing_and_model_loaders_publish_to_request_services() {
         })),
         models.clone(),
     );
-    let policy = ModelRoutingPolicyService::new(routes, models);
+    let policy = ModelRoutingPolicyService::with_permissions(
+        routes,
+        models,
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
+    );
 
     routing_loader.load().await.unwrap();
     model_loader.load().await.unwrap();

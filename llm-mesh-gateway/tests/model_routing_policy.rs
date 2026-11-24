@@ -1,7 +1,8 @@
 use llm_mesh_gateway::providers::ProviderId;
 use llm_mesh_gateway::services::{
-    InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
+    InMemoryModelCatalogProvider, InMemoryModelPermissionProvider, InMemoryModelRoutingProvider,
+    ModelCatalogSnapshot, ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot,
+    PolicyError, PolicyService, RouteTarget,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -22,7 +23,7 @@ fn policy_service(
     aliases: impl IntoIterator<Item = (String, Uuid)>,
     known_models: impl IntoIterator<Item = (String, RouteTarget)>,
 ) -> ModelRoutingPolicyService {
-    ModelRoutingPolicyService::new(
+    ModelRoutingPolicyService::with_permissions(
         Arc::new(InMemoryModelRoutingProvider::new(
             ModelRoutingSnapshot::new(aliases),
         )),
@@ -32,6 +33,9 @@ fn policy_service(
                     .into_iter()
                     .map(|(name, target)| (name, target, 1_789_156_800)),
             ),
+        )),
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
         )),
     )
 }

@@ -16,19 +16,6 @@ use crate::services::routing::{
 };
 
 impl ModelRoutingPolicyService {
-    pub fn new(
-        routing_provider: Arc<dyn ModelRoutingProvider>,
-        catalog_provider: Arc<dyn ModelCatalogProvider>,
-    ) -> Self {
-        Self::with_permissions(
-            routing_provider,
-            catalog_provider,
-            Arc::new(InMemoryModelPermissionProvider::new(
-                ModelPermissionSnapshot::default(),
-            )),
-        )
-    }
-
     /// Creates the policy service with the runtime client-to-model permission snapshot.
     pub fn with_permissions(
         routing_provider: Arc<dyn ModelRoutingProvider>,
@@ -130,12 +117,15 @@ impl PolicyService for ModelRoutingPolicyService {
 /// Creates the initial policy service dependency, with no aliases or known
 /// models configured.
 pub fn default_policy_service() -> Arc<dyn PolicyService> {
-    Arc::new(ModelRoutingPolicyService::new(
+    Arc::new(ModelRoutingPolicyService::with_permissions(
         Arc::new(InMemoryModelRoutingProvider::new(
             ModelRoutingSnapshot::default(),
         )),
         Arc::new(InMemoryModelCatalogProvider::new(
             ModelCatalogSnapshot::default(),
+        )),
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
         )),
     ))
 }

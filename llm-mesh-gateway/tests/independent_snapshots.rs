@@ -6,8 +6,9 @@ use llm_mesh_gateway::{
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
-        InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
-        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+        InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
+        InMemoryModelPermissionProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
+        ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
         RouteTarget,
     },
 };
@@ -47,7 +48,13 @@ async fn services_read_their_independent_snapshots() {
         )]),
     ));
     let authentication_service = ApiKeyAuthenticationService::new(identities);
-    let policy_service = ModelRoutingPolicyService::new(routes, models);
+    let policy_service = ModelRoutingPolicyService::with_permissions(
+        routes,
+        models,
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
+    );
 
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, "Bearer caller-key".parse().unwrap());
@@ -81,7 +88,13 @@ async fn replacing_routing_does_not_replace_the_model_catalog() {
             ),
         ]),
     ));
-    let policy_service = ModelRoutingPolicyService::new(routes.clone(), models);
+    let policy_service = ModelRoutingPolicyService::with_permissions(
+        routes.clone(),
+        models,
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
+    );
 
     let before = policy_service
         .route_model("openai-small", &[])
