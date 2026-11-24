@@ -36,8 +36,10 @@ async fn create(
         .provider(routed.provider)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
-    // Budget first: it only reads. The rate check counts the request, and a request the budget
-    // rejects must not count (rate-limiting RFC §2.2).
+    // Check the token budget before the request rate limit. The rate check adds this
+    // request to the client's request count; the budget check only reads token usage.
+    // Running budget first means a request the budget rejects never uses up a
+    // rate-limit slot (rate-limiting RFC §2.2).
     let limit_context = state
         .usage_limit_service()
         .validate_limits(client.id)
