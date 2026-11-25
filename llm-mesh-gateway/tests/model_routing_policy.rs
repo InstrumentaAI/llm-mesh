@@ -1,26 +1,29 @@
 use llm_mesh_gateway::providers::ProviderId;
 use llm_mesh_gateway::services::{
-    InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyError, PolicyService, RouteTarget,
+    InMemoryModelCatalogProvider, InMemoryModelPermissionProvider, InMemoryModelRoutingProvider,
+    ModelCatalogSnapshot, ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot,
+    PolicyError, PolicyService, RouteTarget,
 };
 use std::sync::Arc;
+use uuid::Uuid;
 
 fn fallbacks(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
-fn target(provider_model: &str) -> RouteTarget {
+fn target(model_id: u128, provider_model: &str) -> RouteTarget {
     RouteTarget {
+        model_id: Uuid::from_u128(model_id),
         provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }
 }
 
 fn policy_service(
-    aliases: impl IntoIterator<Item = (String, RouteTarget)>,
+    aliases: impl IntoIterator<Item = (String, Uuid)>,
     known_models: impl IntoIterator<Item = (String, RouteTarget)>,
 ) -> ModelRoutingPolicyService {
-    ModelRoutingPolicyService::new(
+    ModelRoutingPolicyService::with_permissions(
         Arc::new(InMemoryModelRoutingProvider::new(
             ModelRoutingSnapshot::new(aliases),
         )),
@@ -31,12 +34,29 @@ fn policy_service(
                     .map(|(name, target)| (name, target, 1_789_156_800)),
             ),
         )),
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
     )
+}
+
+#[test]
+fn rejects_model_access_without_an_explicit_permission() {
+    let policy = policy_service([], []);
+
+    let error = policy
+        .authorize_model(Uuid::from_u128(1), Uuid::from_u128(2))
+        .unwrap_err();
+
+    assert!(matches!(error, PolicyError::ModelAccessDenied));
 }
 
 #[tokio::test]
 async fn resolves_a_configured_alias_to_its_target() {
-    let policy = policy_service([("openai-small".to_owned(), target("gpt-4o-mini"))], []);
+    let policy = policy_service(
+        [("openai-small".to_owned(), Uuid::from_u128(1))],
+        [("gpt-4o-mini".to_owned(), target(1, "gpt-4o-mini"))],
+    );
 
     let routed = policy.route_model("openai-small", &[]).await.unwrap();
 
@@ -46,12 +66,21 @@ async fn resolves_a_configured_alias_to_its_target() {
 
 #[tokio::test]
 async fn resolves_a_known_raw_model_from_the_catalog() {
-    let policy = policy_service([], [("gpt-4o".to_owned(), target("gpt-4o"))]);
+    let policy = policy_service([], [("gpt-4o".to_owned(), target(1, "gpt-4o"))]);
 
     let routed = policy.route_model("gpt-4o", &[]).await.unwrap();
 
     assert_eq!(routed.provider, ProviderId::OpenAi);
     assert_eq!(routed.provider_model, "gpt-4o");
+}
+
+#[tokio::test]
+async fn rejects_an_alias_whose_model_is_not_in_the_catalog() {
+    let policy = policy_service([("stale-alias".to_owned(), Uuid::from_u128(99))], []);
+
+    let error = policy.route_model("stale-alias", &[]).await.unwrap_err();
+
+    assert!(matches!(error, PolicyError::Rejected(message) if message.contains("unavailable")));
 }
 
 #[tokio::test]
@@ -65,7 +94,7 @@ async fn rejects_an_unknown_model() {
 
 #[tokio::test]
 async fn rejects_an_unknown_model_in_fallbacks() {
-    let policy = policy_service([], [("gpt-4o".to_owned(), target("gpt-4o"))]);
+    let policy = policy_service([], [("gpt-4o".to_owned(), target(1, "gpt-4o"))]);
 
     let error = policy
         .route_model("gpt-4o", &fallbacks(&["made-up-model"]))
@@ -78,10 +107,11 @@ async fn rejects_an_unknown_model_in_fallbacks() {
 #[tokio::test]
 async fn resolves_model_fallbacks_in_order_without_executing_them() {
     let policy = policy_service(
-        [("openai-small".to_owned(), target("gpt-4o-mini"))],
+        [("openai-small".to_owned(), Uuid::from_u128(1))],
         [
-            ("gpt-4o".to_owned(), target("gpt-4o")),
-            ("claude-3-5-haiku".to_owned(), target("claude-3-5-haiku")),
+            ("gpt-4o-mini".to_owned(), target(1, "gpt-4o-mini")),
+            ("gpt-4o".to_owned(), target(2, "gpt-4o")),
+            ("claude-3-5-haiku".to_owned(), target(3, "claude-3-5-haiku")),
         ],
     );
 
@@ -92,6 +122,6 @@ async fn resolves_model_fallbacks_in_order_without_executing_them() {
 
     assert_eq!(
         routed.model_fallbacks,
-        vec![target("gpt-4o"), target("claude-3-5-haiku")]
+        vec![target(2, "gpt-4o"), target(3, "claude-3-5-haiku")]
     );
 }

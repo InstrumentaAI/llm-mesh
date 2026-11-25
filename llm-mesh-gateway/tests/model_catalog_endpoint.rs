@@ -12,7 +12,8 @@ use llm_mesh_gateway::{
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
-        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
+        InMemoryModelCatalogProvider, InMemoryModelPermissionProvider,
+        InMemoryModelRoutingProvider, ModelCatalogSnapshot, ModelPermissionSnapshot,
         ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext, RequestLimitError,
         RouteTarget, UsageLimitService, no_rate_limits,
     },
@@ -60,11 +61,14 @@ fn test_app(models: ModelCatalogSnapshot) -> axum::Router {
     )]);
     let authentication_service =
         ApiKeyAuthenticationService::new(Arc::new(InMemoryClientIdentityProvider::new(identities)));
-    let policy_service = ModelRoutingPolicyService::new(
+    let policy_service = ModelRoutingPolicyService::with_permissions(
         Arc::new(InMemoryModelRoutingProvider::new(
             ModelRoutingSnapshot::default(),
         )),
         Arc::new(InMemoryModelCatalogProvider::new(models)),
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
     );
     let state = AppState::new(
         Arc::new(authentication_service),
@@ -81,6 +85,7 @@ fn model(name: &str, created_at: i64) -> (String, RouteTarget, i64) {
     (
         name.to_owned(),
         RouteTarget {
+            model_id: Uuid::from_u128(created_at as u128),
             provider: ProviderId::OpenAi,
             provider_model: name.to_owned(),
         },

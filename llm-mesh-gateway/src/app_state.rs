@@ -119,9 +119,10 @@ impl AppState {
         let authentication_service = Arc::new(ApiKeyAuthenticationService::new(
             configuration.client_identities(),
         ));
-        let policy_service = Arc::new(ModelRoutingPolicyService::new(
+        let policy_service = Arc::new(ModelRoutingPolicyService::with_permissions(
             configuration.model_routing(),
             configuration.model_catalog(),
+            configuration.model_permissions(),
         ));
 
         let rate_limit_service = Arc::new(DefaultRateLimitService::new(

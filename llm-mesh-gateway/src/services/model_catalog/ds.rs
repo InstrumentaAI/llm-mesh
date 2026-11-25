@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::services::routing::RouteTarget;
 
@@ -14,14 +15,15 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o" },
-    "gpt-4o-mini" -> RouteTarget { provider: OpenAi, provider_model: "gpt-4o-mini" },
+    "gpt-4o" -> RouteTarget { model_id, provider: OpenAi, provider_model: "gpt-4o" },
+    "gpt-4o-mini" -> RouteTarget { model_id, provider: OpenAi, provider_model: "gpt-4o-mini" },
 }
 ```
 */
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     pub(super) models_by_name: HashMap<String, ModelCatalogEntry>,
+    pub(super) model_names_by_id: HashMap<Uuid, String>,
 }
 
 /// Validated model metadata retained in the active catalog snapshot.
@@ -33,6 +35,7 @@ pub struct ModelCatalogEntry {
 /// Unvalidated model-catalog entry loaded through a configuration source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelCatalogRecord {
+    pub model_id: Uuid,
     pub model: String,
     pub provider: String,
     pub provider_model: String,
@@ -56,6 +59,8 @@ pub enum ModelCatalogSnapshotError {
     UnsupportedProvider { model: String, provider: String },
     #[error("model '{model}' appears more than once")]
     DuplicateModel { model: String },
+    #[error("model ID '{model_id}' appears more than once")]
+    DuplicateModelId { model_id: Uuid },
 }
 
 /**

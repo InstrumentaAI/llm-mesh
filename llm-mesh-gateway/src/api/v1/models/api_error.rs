@@ -60,7 +60,16 @@ impl ApiError {
                     code: None,
                 },
             ),
-            Self::Policy(error) => (
+            Self::Policy(PolicyError::ModelAccessDenied) => (
+                StatusCode::FORBIDDEN,
+                ErrorDetail {
+                    message: PolicyError::ModelAccessDenied.to_string(),
+                    kind: "permission_error",
+                    param: Some("model".to_owned()),
+                    code: Some("model_access_denied".to_owned()),
+                },
+            ),
+            Self::Policy(error @ PolicyError::Rejected(_)) => (
                 StatusCode::BAD_REQUEST,
                 ErrorDetail {
                     message: error.to_string(),

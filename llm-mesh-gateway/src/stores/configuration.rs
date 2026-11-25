@@ -20,6 +20,7 @@ pub struct StoredClientAuthenticationRecord {
 /// Model-catalog entry retrieved from durable storage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredModelCatalogRecord {
+    pub model_id: Uuid,
     pub model_name: String,
     pub provider_type: String,
     pub created_at: i64,

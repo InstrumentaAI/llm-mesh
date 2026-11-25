@@ -6,15 +6,17 @@ use llm_mesh_gateway::{
     services::{
         ApiKeyAuthenticationService, AuthenticationService, ClientApiKeyHash,
         ClientAuthenticationRecord, ClientIdentitySnapshot, ClientStatus,
-        InMemoryClientIdentityProvider, InMemoryModelCatalogProvider, InMemoryModelRoutingProvider,
-        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+        InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
+        InMemoryModelPermissionProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshot,
+        ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
         RouteTarget,
     },
 };
 use uuid::Uuid;
 
-fn target(provider_model: &str) -> RouteTarget {
+fn target(model_id: u128, provider_model: &str) -> RouteTarget {
     RouteTarget {
+        model_id: Uuid::from_u128(model_id),
         provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }
@@ -36,13 +38,23 @@ async fn services_read_their_independent_snapshots() {
         )]),
     ));
     let routes = Arc::new(InMemoryModelRoutingProvider::new(
-        ModelRoutingSnapshot::new([("openai-small".to_owned(), target("gpt-4o-mini"))]),
+        ModelRoutingSnapshot::new([("openai-small".to_owned(), Uuid::from_u128(1))]),
     ));
     let models = Arc::new(InMemoryModelCatalogProvider::new(
-        ModelCatalogSnapshot::default(),
+        ModelCatalogSnapshot::new([(
+            "gpt-4o-mini".to_owned(),
+            target(1, "gpt-4o-mini"),
+            1_789_156_800,
+        )]),
     ));
     let authentication_service = ApiKeyAuthenticationService::new(identities);
-    let policy_service = ModelRoutingPolicyService::new(routes, models);
+    let policy_service = ModelRoutingPolicyService::with_permissions(
+        routes,
+        models,
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
+    );
 
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, "Bearer caller-key".parse().unwrap());
@@ -63,13 +75,26 @@ async fn replacing_routing_does_not_replace_the_model_catalog() {
         ModelRoutingSnapshot::default(),
     ));
     let models = Arc::new(InMemoryModelCatalogProvider::new(
-        ModelCatalogSnapshot::new([(
-            "openai-small".to_owned(),
-            target("openai-small"),
-            1_789_156_800,
-        )]),
+        ModelCatalogSnapshot::new([
+            (
+                "openai-small".to_owned(),
+                target(1, "openai-small"),
+                1_789_156_800,
+            ),
+            (
+                "gpt-4o-mini".to_owned(),
+                target(2, "gpt-4o-mini"),
+                1_789_156_800,
+            ),
+        ]),
     ));
-    let policy_service = ModelRoutingPolicyService::new(routes.clone(), models);
+    let policy_service = ModelRoutingPolicyService::with_permissions(
+        routes.clone(),
+        models,
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
+    );
 
     let before = policy_service
         .route_model("openai-small", &[])
@@ -77,7 +102,7 @@ async fn replacing_routing_does_not_replace_the_model_catalog() {
         .unwrap();
     routes.replace(ModelRoutingSnapshot::new([(
         "openai-small".to_owned(),
-        target("gpt-4o-mini"),
+        Uuid::from_u128(2),
     )]));
     let after = policy_service
         .route_model("openai-small", &[])

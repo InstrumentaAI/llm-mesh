@@ -1,19 +1,33 @@
 use std::sync::Arc;
 
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::providers::ProviderId;
 use crate::services::model_catalog::ModelCatalogProvider;
+use crate::services::model_permissions::ModelPermissionProvider;
 use crate::services::routing::{ModelRoutingProvider, RouteTarget};
 
 /// A requested model resolved to its concrete provider target.
 #[derive(Debug)]
 pub struct RoutedModel {
+    pub model_id: Uuid,
     pub provider: ProviderId,
     pub provider_model: String,
-    /// Fallback targets resolved in order; not yet executed on failure. See
-    /// `ModelRoutingPolicyService::route_model` for what "not yet executed" means.
+    /// Fallback targets resolved in the order requested by the client.
     pub model_fallbacks: Vec<RouteTarget>,
+}
+
+impl RoutedModel {
+    /// Returns the primary target followed by the configured fallbacks.
+    pub fn into_targets(self) -> impl Iterator<Item = RouteTarget> {
+        std::iter::once(RouteTarget {
+            model_id: self.model_id,
+            provider: self.provider,
+            provider_model: self.provider_model,
+        })
+        .chain(self.model_fallbacks)
+    }
 }
 
 /// Model metadata exposed through the public model-discovery endpoint.
@@ -29,6 +43,8 @@ pub struct AvailableModel {
 pub enum PolicyError {
     #[error("request policy rejected the request: {0}")]
     Rejected(String),
+    #[error("client is not authorized to use the requested model")]
+    ModelAccessDenied,
 }
 
 /**
@@ -39,10 +55,12 @@ model-catalog snapshots, per the model-routing-and-aliasing RFC.
 ModelRoutingPolicyService {
     routing_provider: Arc(dyn ModelRoutingProvider),
     catalog_provider: Arc(dyn ModelCatalogProvider),
+    permission_provider: Arc(dyn ModelPermissionProvider),
 }
 ```
 */
 pub struct ModelRoutingPolicyService {
     pub(super) routing_provider: Arc<dyn ModelRoutingProvider>,
     pub(super) catalog_provider: Arc<dyn ModelCatalogProvider>,
+    pub(super) permission_provider: Arc<dyn ModelPermissionProvider>,
 }
