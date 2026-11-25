@@ -58,9 +58,13 @@ async fn execute_with_fallback(
     let mut last_error = None;
 
     for target in routed.into_targets() {
-        state
+        if let Err(error) = state
             .policy_service()
-            .authorize_model(client_id, target.model_id)?;
+            .authorize_model(client_id, target.model_id)
+        {
+            last_error = Some(ApiError::Policy(error));
+            continue;
+        }
 
         let Some(provider) = state.provider(target.provider) else {
             last_error = Some(ApiError::ProviderNotConfigured(target.provider));

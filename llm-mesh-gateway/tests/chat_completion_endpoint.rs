@@ -600,7 +600,7 @@ async fn uses_the_next_chat_model_after_a_provider_failure() {
 }
 
 #[tokio::test]
-async fn returns_forbidden_without_trying_a_fallback_when_the_primary_model_is_denied() {
+async fn uses_an_allowed_fallback_when_the_primary_model_is_denied() {
     let attempts = Arc::new(Mutex::new(Vec::new()));
     let provider = TestProvider {
         chat_attempts: Arc::clone(&attempts),
@@ -637,12 +637,13 @@ async fn returns_forbidden_without_trying_a_fallback_when_the_primary_model_is_d
 
     let response = router(state).oneshot(request).await.unwrap();
 
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert!(attempts.lock().unwrap().is_empty());
-    assert_eq!(metrics.validations.load(Ordering::SeqCst), 0);
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o".to_owned()]);
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(body["error"]["code"], "model_access_denied");
+    assert_eq!(body["model"], "gpt-4o");
 }
 
 #[tokio::test]
