@@ -4,6 +4,7 @@ use std::{
 };
 
 use arc_swap::ArcSwap;
+use uuid::Uuid;
 
 use super::ds::{
     InMemoryModelCatalogProvider, ModelCatalogEntry, ModelCatalogSnapshot,
@@ -24,17 +25,29 @@ pub trait ModelCatalogSnapshotPublisher: Send + Sync {
 impl ModelCatalogSnapshot {
     /// Creates a snapshot from model-name-to-target entries.
     pub fn new(models: impl IntoIterator<Item = (String, RouteTarget, i64)>) -> Self {
+        let mut models_by_name = std::collections::HashMap::new();
+        let mut model_names_by_id = std::collections::HashMap::new();
+
+        for (name, target, created_at) in models {
+            model_names_by_id.insert(target.model_id, name.clone());
+            models_by_name.insert(name, ModelCatalogEntry { target, created_at });
+        }
+
         Self {
-            models_by_name: models
-                .into_iter()
-                .map(|(name, target, created_at)| (name, ModelCatalogEntry { target, created_at }))
-                .collect(),
+            models_by_name,
+            model_names_by_id,
         }
     }
 
     /// Returns the target a known raw model name resolves to, if any.
     pub fn target_for_model(&self, name: &str) -> Option<&RouteTarget> {
         self.models_by_name.get(name).map(|model| &model.target)
+    }
+
+    /// Returns the canonical target for a model UUID referenced by an alias.
+    pub fn target_for_model_id(&self, model_id: Uuid) -> Option<&RouteTarget> {
+        let name = self.model_names_by_id.get(&model_id)?;
+        self.target_for_model(name)
     }
 
     /// Iterates over every model and its retained metadata.
@@ -94,6 +107,7 @@ pub fn build_model_catalog_snapshot(
     raw: RawModelCatalogSnapshot,
 ) -> Result<ModelCatalogSnapshot, ModelCatalogSnapshotError> {
     let mut model_names = HashSet::with_capacity(raw.models.len());
+    let mut model_ids = HashSet::with_capacity(raw.models.len());
     let mut models = Vec::with_capacity(raw.models.len());
 
     for record in raw.models {
@@ -103,6 +117,11 @@ pub fn build_model_catalog_snapshot(
         }
         if !model_names.insert(model.clone()) {
             return Err(ModelCatalogSnapshotError::DuplicateModel { model });
+        }
+        if !model_ids.insert(record.model_id) {
+            return Err(ModelCatalogSnapshotError::DuplicateModelId {
+                model_id: record.model_id,
+            });
         }
 
         let provider_model = record.provider_model.trim().to_owned();
@@ -120,6 +139,7 @@ pub fn build_model_catalog_snapshot(
         models.push((
             model,
             RouteTarget {
+                model_id: record.model_id,
                 provider_id: record.provider_id,
                 provider,
                 provider_model,

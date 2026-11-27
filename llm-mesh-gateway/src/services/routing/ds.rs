@@ -9,6 +9,7 @@ use crate::providers::ProviderId;
 /// A concrete provider and model an alias or raw name resolves to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteTarget {
+    pub model_id: Uuid,
     pub provider_id: Uuid,
     pub provider: ProviderId,
     pub provider_model: String,
@@ -19,22 +20,20 @@ Immutable model aliases consumed by the data-plane routing path.
 
 ```text
 ModelRoutingSnapshot {
-    "openai-small" -> RouteTarget { provider_id, provider: OpenAi, provider_model: "gpt-4o-mini" },
+    "openai-small" -> model_id,
 }
 ```
 */
 #[derive(Default)]
 pub struct ModelRoutingSnapshot {
-    pub(super) targets_by_alias: HashMap<String, RouteTarget>,
+    pub(super) model_ids_by_alias: HashMap<String, Uuid>,
 }
 
 /// Unvalidated routing entry loaded through a configuration source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelRoutingRecord {
+    pub model_id: Uuid,
     pub alias: String,
-    pub provider_id: Uuid,
-    pub provider: String,
-    pub provider_model: String,
 }
 
 /// Complete unvalidated routing configuration loaded by one worker cycle.
@@ -48,10 +47,8 @@ pub struct RawModelRoutingSnapshot {
 pub enum ModelRoutingSnapshotError {
     #[error("model-routing alias cannot be empty")]
     EmptyAlias,
-    #[error("model-routing alias '{alias}' has an empty provider model")]
-    EmptyProviderModel { alias: String },
-    #[error("model-routing alias '{alias}' uses unsupported provider '{provider}'")]
-    UnsupportedProvider { alias: String, provider: String },
+    #[error("model-routing alias '{alias}' has a nil model ID")]
+    NilModelId { alias: String },
     #[error("model-routing alias '{alias}' appears more than once")]
     DuplicateAlias { alias: String },
 }

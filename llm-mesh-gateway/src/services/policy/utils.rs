@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use uuid::Uuid;
 
 use super::ds::{AvailableModel, PolicyError, RoutedModel};
 
@@ -13,6 +14,9 @@ decisions such as governance.
 #[async_trait]
 pub trait PolicyService: Send + Sync {
     fn list_models(&self) -> Vec<AvailableModel>;
+
+    /// Ensures the authenticated client can use one resolved concrete model.
+    fn authorize_model(&self, client_id: Uuid, model_id: Uuid) -> Result<(), PolicyError>;
 
     async fn route_model(
         &self,

@@ -20,24 +20,41 @@ use llm_mesh_gateway::{
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
-        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, InMemoryProviderService,
-        ModelCatalogSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, RequestLimitContext,
-        RequestLimitError, RouteTarget, UsageLimitService,
+        InMemoryModelCatalogProvider, InMemoryModelPermissionProvider,
+        InMemoryModelRoutingProvider, InMemoryProviderService, ModelCatalogSnapshot,
+        ModelPermissionEffect, ModelPermissionSnapshot, ModelRoutingPolicyService,
+        ModelRoutingSnapshot, RateLimitError, RateLimitService, RequestLimitContext,
+        RequestLimitError, RouteTarget, UsageLimitService, no_rate_limits,
     },
 };
 use serde_json::json;
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use tower::ServiceExt;
 use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 const PROVIDER_CONNECTION_ID: Uuid = Uuid::from_u128(10);
+const TEST_CLIENT_ID: Uuid = Uuid::from_u128(1);
+const GENERATION_MODEL_ID: Uuid = Uuid::from_u128(2);
+const EMBEDDING_MODEL_ID: Uuid = Uuid::from_u128(3);
+const FALLBACK_MODEL_ID: Uuid = Uuid::from_u128(4);
+const DECISION_MODEL_ID: Uuid = Uuid::from_u128(5);
+
+#[derive(Default)]
+struct TestUsageMetrics {
+    tracked_tokens: AtomicU64,
+    validations: AtomicU64,
+    updates: AtomicU64,
+}
 
 struct TestUsageLimitService {
-    tracked_tokens: Arc<AtomicU64>,
+    metrics: Arc<TestUsageMetrics>,
 }
 
 #[async_trait]
@@ -46,6 +63,7 @@ impl UsageLimitService for TestUsageLimitService {
         &self,
         _client_id: Uuid,
     ) -> Result<Option<RequestLimitContext>, RequestLimitError> {
+        self.metrics.validations.fetch_add(1, Ordering::SeqCst);
         Ok(Some(RequestLimitContext {
             policy_id: "test-policy".to_owned(),
             period_hours: 24,
@@ -57,7 +75,8 @@ impl UsageLimitService for TestUsageLimitService {
         _context: &RequestLimitContext,
         tokens: u64,
     ) -> Result<(), RequestLimitError> {
-        self.tracked_tokens.store(tokens, Ordering::SeqCst);
+        self.metrics.tracked_tokens.store(tokens, Ordering::SeqCst);
+        self.metrics.updates.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -70,6 +89,11 @@ impl UsageLimitService for TestUsageLimitService {
 struct TestProvider {
     fail_decision: bool,
     fail_embedding: bool,
+    chat_failures: HashMap<String, &'static str>,
+    stream_open_failures: HashMap<String, &'static str>,
+    stream_body_failure_model: Option<String>,
+    chat_attempts: Arc<Mutex<Vec<String>>>,
+    stream_attempts: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait]
@@ -82,6 +106,19 @@ impl Provider for TestProvider {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionResponse, ProviderError> {
+        self.chat_attempts
+            .lock()
+            .unwrap()
+            .push(request.model.clone());
+        if let Some(message) = self.chat_failures.get(&request.model) {
+            return Err(ProviderError::new(
+                ProviderErrorKind::ProviderUnavailable,
+                ProviderId::OpenAi,
+                Some(503),
+                *message,
+            ));
+        }
+
         Ok(ChatCompletionResponse {
             id: "chatcmpl-test".to_owned(),
             object: "chat.completion".to_owned(),
@@ -107,6 +144,19 @@ impl Provider for TestProvider {
         &self,
         request: &ChatCompletionRequest,
     ) -> Result<ChatCompletionEventStream, ProviderError> {
+        self.stream_attempts
+            .lock()
+            .unwrap()
+            .push(request.model.clone());
+        if let Some(message) = self.stream_open_failures.get(&request.model) {
+            return Err(ProviderError::new(
+                ProviderErrorKind::ProviderUnavailable,
+                ProviderId::OpenAi,
+                Some(503),
+                *message,
+            ));
+        }
+
         let chunk = ChatCompletionChunk {
             id: "chatcmpl-test".to_owned(),
             object: "chat.completion.chunk".to_owned(),
@@ -128,6 +178,19 @@ impl Provider for TestProvider {
             service_tier: None,
             extra: Default::default(),
         };
+        if self.stream_body_failure_model.as_deref() == Some(request.model.as_str()) {
+            return Ok(stream::iter([
+                Ok(ChatCompletionStreamEvent::Delta(Box::new(chunk))),
+                Err(ProviderError::new(
+                    ProviderErrorKind::ProviderUnavailable,
+                    ProviderId::OpenAi,
+                    Some(503),
+                    "stream body failed",
+                )),
+            ])
+            .boxed());
+        }
+
         Ok(stream::iter([
             Ok(ChatCompletionStreamEvent::Delta(Box::new(chunk))),
             Ok(ChatCompletionStreamEvent::Usage(6)),
@@ -267,20 +330,83 @@ impl Provider for TestProvider {
     }
 }
 
-fn test_app_state() -> (AppState, Arc<AtomicU64>) {
-    app_state_with(ProviderSnapshot::from([(
+/// Rejects every request with the given rate-limit error.
+struct RejectingRateLimitService(fn() -> RateLimitError);
+
+#[async_trait]
+impl RateLimitService for RejectingRateLimitService {
+    async fn check(&self, _client_id: Uuid) -> Result<(), RateLimitError> {
+        Err((self.0)())
+    }
+}
+
+fn test_provider_snapshot() -> ProviderSnapshot {
+    provider_snapshot(TestProvider::default())
+}
+
+fn provider_snapshot(provider: TestProvider) -> ProviderSnapshot {
+    ProviderSnapshot::from([(
         PROVIDER_CONNECTION_ID,
-        Arc::new(TestProvider::default()) as Arc<dyn Provider>,
-    )]))
+        Arc::new(provider) as Arc<dyn Provider>,
+    )])
+}
+
+fn default_permissions() -> ModelPermissionSnapshot {
+    ModelPermissionSnapshot::new([
+        (
+            (TEST_CLIENT_ID, GENERATION_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+        (
+            (TEST_CLIENT_ID, EMBEDDING_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+        (
+            (TEST_CLIENT_ID, FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+        (
+            (TEST_CLIENT_ID, DECISION_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+    ])
+}
+
+fn test_app_state() -> (AppState, Arc<TestUsageMetrics>) {
+    app_state_with(test_provider_snapshot())
 }
 
 /// Builds the chat fixture over a caller-supplied provider snapshot.
-fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<AtomicU64>) {
-    let tracked_tokens = Arc::new(AtomicU64::new(0));
+fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<TestUsageMetrics>) {
+    build_app_state(providers, no_rate_limits(), default_permissions())
+}
+
+/// Builds the endpoint fixture with caller-controlled model permissions.
+fn app_state_with_permissions(
+    providers: ProviderSnapshot,
+    permissions: ModelPermissionSnapshot,
+) -> (AppState, Arc<TestUsageMetrics>) {
+    build_app_state(providers, no_rate_limits(), permissions)
+}
+
+/// Builds the endpoint fixture with a caller-controlled rate-limit service.
+fn app_state_with_rate_limits(
+    providers: ProviderSnapshot,
+    rate_limit_service: Arc<dyn RateLimitService>,
+) -> (AppState, Arc<TestUsageMetrics>) {
+    build_app_state(providers, rate_limit_service, default_permissions())
+}
+
+fn build_app_state(
+    providers: ProviderSnapshot,
+    rate_limit_service: Arc<dyn RateLimitService>,
+    permissions: ModelPermissionSnapshot,
+) -> (AppState, Arc<TestUsageMetrics>) {
+    let metrics = Arc::new(TestUsageMetrics::default());
     let identities = ClientIdentitySnapshot::new([(
         ClientApiKeyHash::from_api_key(TEST_API_KEY),
         ClientAuthenticationRecord {
-            id: Uuid::from_u128(1),
+            id: TEST_CLIENT_ID,
             name: "test-client".to_owned(),
             client_type: "service".to_owned(),
             status: ClientStatus::Active,
@@ -293,6 +419,7 @@ fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<AtomicU64>) {
         (
             "gpt-4o-mini".to_owned(),
             RouteTarget {
+                model_id: GENERATION_MODEL_ID,
                 provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o-mini".to_owned(),
@@ -302,6 +429,7 @@ fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<AtomicU64>) {
         (
             "text-embedding-3-small".to_owned(),
             RouteTarget {
+                model_id: EMBEDDING_MODEL_ID,
                 provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "text-embedding-3-small".to_owned(),
@@ -311,58 +439,51 @@ fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<AtomicU64>) {
         (
             "gpt-6-luna".to_owned(),
             RouteTarget {
+                model_id: DECISION_MODEL_ID,
                 provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-6-luna".to_owned(),
             },
             1_789_156_800,
         ),
+        (
+            "gpt-4o".to_owned(),
+            RouteTarget {
+                model_id: FALLBACK_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
+                provider: ProviderId::OpenAi,
+                provider_model: "gpt-4o".to_owned(),
+            },
+            1_789_156_800,
+        ),
     ]);
     let model_routes = ModelRoutingSnapshot::new([
-        (
-            "generation-default".to_owned(),
-            RouteTarget {
-                provider_id: PROVIDER_CONNECTION_ID,
-                provider: ProviderId::OpenAi,
-                provider_model: "gpt-4o-mini".to_owned(),
-            },
-        ),
-        (
-            "embed-default".to_owned(),
-            RouteTarget {
-                provider_id: PROVIDER_CONNECTION_ID,
-                provider: ProviderId::OpenAi,
-                provider_model: "text-embedding-3-small".to_owned(),
-            },
-        ),
-        (
-            "decision-default".to_owned(),
-            RouteTarget {
-                provider_id: PROVIDER_CONNECTION_ID,
-                provider: ProviderId::OpenAi,
-                provider_model: "gpt-6-luna".to_owned(),
-            },
-        ),
+        ("generation-default".to_owned(), GENERATION_MODEL_ID),
+        ("embed-default".to_owned(), EMBEDDING_MODEL_ID),
+        ("decision-default".to_owned(), DECISION_MODEL_ID),
+        ("generation-fallback".to_owned(), FALLBACK_MODEL_ID),
     ]);
-    let policy_service = ModelRoutingPolicyService::new(
+    let policy_service = ModelRoutingPolicyService::with_permissions(
         Arc::new(InMemoryModelRoutingProvider::new(model_routes)),
         Arc::new(InMemoryModelCatalogProvider::new(known_models)),
+        Arc::new(InMemoryModelPermissionProvider::new(permissions)),
     );
     let state = AppState::new(
         Arc::new(ApiKeyAuthenticationService::new(identity_provider)),
         Arc::new(policy_service),
         Arc::new(TestUsageLimitService {
-            tracked_tokens: Arc::clone(&tracked_tokens),
+            metrics: Arc::clone(&metrics),
         }),
+        rate_limit_service,
         Arc::new(InMemoryProviderService::new(providers)),
     );
 
-    (state, tracked_tokens)
+    (state, metrics)
 }
 
 #[tokio::test]
 async fn returns_provider_response() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -377,17 +498,17 @@ async fn returns_provider_response() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 6);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "chat.completion");
-    assert_eq!(body["model"], "generation-default");
+    assert_eq!(body["model"], "gpt-4o-mini");
     assert_eq!(body["choices"][0]["message"]["content"], "hello");
 }
 
 #[tokio::test]
 async fn returns_decision_response_and_tracks_usage() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/decisions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -408,7 +529,7 @@ async fn returns_decision_response_and_tracks_usage() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 5);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 5);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["model"], "decision-default");
@@ -426,7 +547,7 @@ async fn returns_decision_provider_error_without_tracking_usage() {
             ..Default::default()
         }) as Arc<dyn Provider>,
     )]);
-    let (state, tracked_tokens) = app_state_with(providers);
+    let (state, metrics) = app_state_with(providers);
     let request = Request::post("/v1/decisions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -447,15 +568,168 @@ async fn returns_decision_provider_error_without_tracking_usage() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["error"]["message"], "invalid decision input");
 }
 
 #[tokio::test]
+async fn uses_the_next_chat_model_after_a_provider_failure() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        chat_failures: HashMap::from([("gpt-4o-mini".to_owned(), "primary failed")]),
+        chat_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-4o-mini".to_owned(), "gpt-4o".to_owned()]
+    );
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["model"], "gpt-4o");
+}
+
+#[tokio::test]
+async fn uses_an_allowed_fallback_when_the_primary_model_is_denied() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        chat_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let permissions = ModelPermissionSnapshot::new([
+        (
+            (TEST_CLIENT_ID, GENERATION_MODEL_ID),
+            ModelPermissionEffect::Deny,
+        ),
+        (
+            (TEST_CLIENT_ID, FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+    ]);
+    let (state, metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o".to_owned()]);
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["model"], "gpt-4o");
+}
+
+#[tokio::test]
+async fn stops_with_forbidden_when_a_reached_fallback_is_denied() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        chat_failures: HashMap::from([("gpt-4o-mini".to_owned(), "primary failed")]),
+        chat_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let permissions = ModelPermissionSnapshot::new([
+        (
+            (TEST_CLIENT_ID, GENERATION_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+        (
+            (TEST_CLIENT_ID, FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Deny,
+        ),
+    ]);
+    let (state, _metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o-mini".to_owned()]);
+}
+
+#[tokio::test]
+async fn returns_only_the_last_provider_error_when_every_chat_model_fails() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        chat_failures: HashMap::from([
+            ("gpt-4o-mini".to_owned(), "primary failed"),
+            ("gpt-4o".to_owned(), "fallback failed"),
+        ]),
+        chat_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, _metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-4o-mini".to_owned(), "gpt-4o".to_owned()]
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["message"], "fallback failed");
+}
+
+#[tokio::test]
 async fn returns_embedding_response_and_tracks_usage() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -471,7 +745,7 @@ async fn returns_embedding_response_and_tracks_usage() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 2);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 2);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "list");
@@ -482,7 +756,7 @@ async fn returns_embedding_response_and_tracks_usage() {
 
 #[tokio::test]
 async fn rejects_invalid_embedding_input() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -498,12 +772,12 @@ async fn rejects_invalid_embedding_input() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn rejects_unknown_embedding_model() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -519,12 +793,12 @@ async fn rejects_unknown_embedding_model() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn returns_service_unavailable_when_embedding_provider_is_not_configured() {
-    let (state, tracked_tokens) = app_state_with(ProviderSnapshot::default());
+    let (state, metrics) = app_state_with(ProviderSnapshot::default());
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -540,7 +814,7 @@ async fn returns_service_unavailable_when_embedding_provider_is_not_configured()
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -552,7 +826,7 @@ async fn returns_embedding_provider_error() {
             ..Default::default()
         }) as Arc<dyn Provider>,
     )]);
-    let (state, tracked_tokens) = app_state_with(providers);
+    let (state, metrics) = app_state_with(providers);
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -568,7 +842,7 @@ async fn returns_embedding_provider_error() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 0);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["error"]["message"], "invalid embedding input");
@@ -576,7 +850,7 @@ async fn returns_embedding_provider_error() {
 
 #[tokio::test]
 async fn returns_buffered_model_response() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/responses")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -592,7 +866,7 @@ async fn returns_buffered_model_response() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 6);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "response");
@@ -602,7 +876,7 @@ async fn returns_buffered_model_response() {
 
 #[tokio::test]
 async fn returns_native_response_stream_as_sse_and_tracks_usage() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/responses")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -629,12 +903,12 @@ async fn returns_native_response_stream_as_sse_and_tracks_usage() {
     assert!(body.contains("\"model\":\"generation-default\""));
     assert!(!body.contains("\"model\":\"gpt-4o-mini\""));
     assert!(!body.contains("[DONE]"));
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 6);
 }
 
 #[tokio::test]
 async fn returns_provider_stream_as_sse_and_tracks_usage() {
-    let (state, tracked_tokens) = test_app_state();
+    let (state, metrics) = test_app_state();
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -656,11 +930,82 @@ async fn returns_provider_stream_as_sse_and_tracks_usage() {
     let body = String::from_utf8(body.to_vec()).unwrap();
     assert!(body.contains("\"object\":\"chat.completion.chunk\""));
     assert!(body.contains("\"content\":\"hello\""));
-    assert!(body.contains("\"model\":\"generation-default\""));
-    assert!(!body.contains("\"model\":\"gpt-4o-mini\""));
+    assert!(body.contains("\"model\":\"gpt-4o-mini\""));
+    assert!(!body.contains("\"model\":\"generation-default\""));
     assert_eq!(body.matches("\"total_tokens\":6").count(), 1);
     assert!(body.ends_with("data: [DONE]\n\n"));
-    assert_eq!(tracked_tokens.load(Ordering::SeqCst), 6);
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 6);
+}
+
+#[tokio::test]
+async fn opens_the_fallback_chat_stream_when_the_primary_stream_cannot_open() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        stream_open_failures: HashMap::from([("gpt-4o-mini".to_owned(), "primary stream failed")]),
+        stream_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-4o-mini".to_owned(), "gpt-4o".to_owned()]
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("\"model\":\"gpt-4o\""));
+    assert!(!body.contains("\"model\":\"generation-default\""));
+    assert!(body.ends_with("data: [DONE]\n\n"));
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn does_not_fallback_after_the_primary_chat_stream_has_opened() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        stream_body_failure_model: Some("gpt-4o-mini".to_owned()),
+        stream_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, _metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("stream body failed"));
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o-mini".to_owned()]);
 }
 
 /// Verifies that routing to a provider with no adapter reports a gateway failure, not a
@@ -668,7 +1013,7 @@ async fn returns_provider_stream_as_sse_and_tracks_usage() {
 /// provider service does not hold.
 #[tokio::test]
 async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
-    let (state, _tracked) = app_state_with(ProviderSnapshot::default());
+    let (state, _metrics) = app_state_with(ProviderSnapshot::default());
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -684,4 +1029,119 @@ async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
     let response = router(state).oneshot(request).await.unwrap();
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+fn chat_request() -> Request<Body> {
+    Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "gpt-4o-mini",
+                "messages": [{"role": "user", "content": "hello"}]
+            })
+            .to_string(),
+        ))
+        .unwrap()
+}
+
+/// Verifies the §3.6 rejection: 429, `rate_limit_exceeded`, `Retry-After`, and no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_when_the_rate_limit_is_exceeded() {
+    let (state, metrics) = app_state_with_rate_limits(
+        test_provider_snapshot(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+
+    let response = router(state).oneshot(chat_request()).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["type"], "rate_limit_error");
+    assert_eq!(body["error"]["code"], "rate_limit_exceeded");
+}
+
+/// Verifies that the gateway fails closed when the rate-limit store is unreachable (§3.7).
+#[tokio::test]
+async fn returns_service_unavailable_when_the_rate_limit_store_is_unreachable() {
+    let (state, _metrics) = app_state_with_rate_limits(
+        test_provider_snapshot(),
+        Arc::new(RejectingRateLimitService(|| {
+            RateLimitError::Unavailable("redis down".to_owned())
+        })),
+    );
+
+    let response = router(state).oneshot(chat_request()).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(response.headers().get("retry-after").is_none());
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["code"], "rate_limit_store_unavailable");
+}
+
+/// Embeddings runs the same rate-limit check as chat: 429 with `Retry-After`, no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_for_embeddings_when_the_rate_limit_is_exceeded() {
+    let (state, metrics) = app_state_with_rate_limits(
+        test_provider_snapshot(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "embed-default",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
+}
+
+/// Decisions runs the same rate-limit check as chat: 429 with `Retry-After`, no provider call.
+#[tokio::test]
+async fn returns_too_many_requests_for_decisions_when_the_rate_limit_is_exceeded() {
+    let (state, metrics) = app_state_with_rate_limits(
+        test_provider_snapshot(),
+        Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
+            retry_after_seconds: 7,
+        })),
+    );
+    let request = Request::post("/v1/decisions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "decision-default",
+                "input": "The package arrived with a broken screen.",
+                "questions": [{
+                    "type": "predicate",
+                    "name": "damaged",
+                    "instructions": "Does the customer report a damaged item?"
+                }]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()["retry-after"], "7");
+    assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 0);
 }

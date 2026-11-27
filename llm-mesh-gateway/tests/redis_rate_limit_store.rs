@@ -9,16 +9,22 @@ use llm_mesh_gateway::stores::{Admission, RateLimitCounter, RateLimitStore, Redi
 
 /// Builds counters for one client's window, named by the current time so runs never collide.
 fn counters(limits: &[u64]) -> Vec<RateLimitCounter> {
+    let windows = vec![60; limits.len()];
+    counters_with_windows(limits, &windows)
+}
+
+/// Like `counters`, with each counter's window ending the given number of seconds from now.
+fn counters_with_windows(limits: &[u64], windows: &[u64]) -> Vec<RateLimitCounter> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let client = now.as_nanos();
-    let expires_at = now.as_secs() + 60;
     limits
         .iter()
+        .zip(windows)
         .enumerate()
-        .map(|(index, limit)| RateLimitCounter {
+        .map(|(index, (limit, window))| RateLimitCounter {
             key: format!("llm-mesh:rate-limit:{{client:{client}}}:{index}:test"),
             limit: *limit,
-            expires_at,
+            expires_at: now.as_secs() + window,
         })
         .collect()
 }
@@ -49,4 +55,19 @@ async fn accepts_with_no_counters() {
     let store = RedisUsageStore::new().await.unwrap();
 
     assert_eq!(store.admit(&[]).await.unwrap(), Admission::Accepted);
+}
+
+#[tokio::test]
+#[ignore = "needs REDIS_CLUSTER_NODES"]
+async fn rejection_names_the_full_counter_whose_window_ends_last() {
+    let store = RedisUsageStore::new().await.unwrap();
+    // P1 (short window) and P2 (long window) both allow 1, so the second request fills both.
+    // The request cannot pass before P2's window ends, so P2 (index 1) is reported.
+    let counters = counters_with_windows(&[1, 1], &[60, 3_600]);
+
+    assert_eq!(store.admit(&counters).await.unwrap(), Admission::Accepted);
+    assert_eq!(
+        store.admit(&counters).await.unwrap(),
+        Admission::Rejected { index: 1 }
+    );
 }

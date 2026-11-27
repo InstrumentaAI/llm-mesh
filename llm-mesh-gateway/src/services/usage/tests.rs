@@ -144,17 +144,6 @@ async fn rejects_usage_at_the_quota() {
 }
 
 #[tokio::test]
-async fn rate_limit_placeholder_returns_not_implemented() {
-    let store = Arc::new(RecordingUsageStore::default());
-    let service = DefaultUsageLimitService::new(store);
-
-    assert!(matches!(
-        service.validate_rate_limit(Uuid::from_u128(1)).await,
-        Err(RequestLimitError::RateLimitingNotImplemented)
-    ));
-}
-
-#[tokio::test]
 async fn updates_the_current_window_with_actual_tokens() {
     let store = Arc::new(RecordingUsageStore::default());
     let service = DefaultUsageLimitService::new(store.clone());

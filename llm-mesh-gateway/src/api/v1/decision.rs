@@ -36,10 +36,15 @@ async fn create(
         .provider(routed.provider_id)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
+    // Check the token budget before the request rate limit. The rate check adds this
+    // request to the client's request count; the budget check only reads token usage.
+    // Running budget first means a request the budget rejects never uses up a
+    // rate-limit slot (rate-limiting RFC §2.2).
     let limit_context = state
         .usage_limit_service()
         .validate_limits(client.id)
         .await?;
+    state.rate_limit_service().check(client.id).await?;
     let mut response = provider.decision(&request).await?;
     response.model = requested_model;
 

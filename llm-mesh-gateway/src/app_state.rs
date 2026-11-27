@@ -5,13 +5,14 @@ use uuid::Uuid;
 use crate::providers::Provider;
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
-    ClientIdentitySnapshot, InMemoryClientIdentityProvider, InMemoryModelCatalogProvider,
-    InMemoryModelPermissionProvider, InMemoryModelRoutingProvider, InMemoryProviderService,
-    InMemoryRateLimitPolicyProvider, ModelCatalogSnapshot, ModelPermissionSnapshot,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService, ProviderService,
-    RateLimitPolicySnapshot, UsageLimitService, default_usage_limit_service,
+    ClientIdentitySnapshot, DefaultRateLimitService, InMemoryClientIdentityProvider,
+    InMemoryModelCatalogProvider, InMemoryModelPermissionProvider, InMemoryModelRoutingProvider,
+    InMemoryProviderService, InMemoryRateLimitPolicyProvider, ModelCatalogSnapshot,
+    ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+    ProviderService, RateLimitPolicySnapshot, RateLimitService, UsageLimitService,
+    default_usage_limit_service,
 };
-use crate::stores::{UsageStore, UsageStoreBuildError, default_usage_store};
+use crate::stores::{RuntimeStores, UsageStoreBuildError, default_runtime_stores};
 
 /// Shared dependencies available to request handlers and middleware.
 ///
@@ -23,6 +24,7 @@ pub struct AppState {
     authentication_service: Arc<dyn AuthenticationService>,
     policy_service: Arc<dyn PolicyService>,
     usage_limit_service: Arc<dyn UsageLimitService>,
+    rate_limit_service: Arc<dyn RateLimitService>,
     budget_policy_service: Option<Arc<BudgetPolicyService>>,
     provider_service: Arc<dyn ProviderService>,
     configuration: Option<ConfigurationSnapshotProviders>,
@@ -109,36 +111,40 @@ impl AppState {
     pub async fn from_defaults_with_configuration(
         configuration: ConfigurationSnapshotProviders,
     ) -> Result<Self, UsageStoreBuildError> {
-        let usage_store = match default_usage_store().await {
-            Ok(store) => store,
-            Err(error) => return Err(error),
-        };
+        let stores = default_runtime_stores().await?;
 
-        Ok(Self::from_defaults_with_configuration_and_usage_store(
+        Ok(Self::from_defaults_with_configuration_and_stores(
             configuration,
-            usage_store,
+            stores,
         ))
     }
 
     /// Creates default services over an already constructed shared runtime store.
-    pub fn from_defaults_with_configuration_and_usage_store(
+    pub fn from_defaults_with_configuration_and_stores(
         configuration: ConfigurationSnapshotProviders,
-        usage_store: Arc<dyn UsageStore>,
+        stores: RuntimeStores,
     ) -> Self {
         // Each managed in-memory configuration domain owns an independent atomic snapshot. The empty
         // snapshots fail closed until their configuration workers publish validated data.
         let authentication_service = Arc::new(ApiKeyAuthenticationService::new(
             configuration.client_identities(),
         ));
-        let policy_service = Arc::new(ModelRoutingPolicyService::new(
+        let policy_service = Arc::new(ModelRoutingPolicyService::with_permissions(
             configuration.model_routing(),
             configuration.model_catalog(),
+            configuration.model_permissions(),
+        ));
+
+        let rate_limit_service = Arc::new(DefaultRateLimitService::new(
+            configuration.rate_limit_policies(),
+            stores.rate_limit,
         ));
 
         Self::new(
             authentication_service,
             policy_service,
-            default_usage_limit_service(usage_store),
+            default_usage_limit_service(stores.usage),
+            rate_limit_service,
             configuration.providers(),
         )
         .with_configuration_snapshot_providers(configuration)
@@ -149,12 +155,14 @@ impl AppState {
         authentication_service: Arc<dyn AuthenticationService>,
         policy_service: Arc<dyn PolicyService>,
         usage_limit_service: Arc<dyn UsageLimitService>,
+        rate_limit_service: Arc<dyn RateLimitService>,
         provider_service: Arc<dyn ProviderService>,
     ) -> Self {
         Self {
             authentication_service,
             policy_service,
             usage_limit_service,
+            rate_limit_service,
             budget_policy_service: None,
             provider_service,
             configuration: None,
@@ -192,6 +200,11 @@ impl AppState {
     /// Returns the service that admits requests and records their usage.
     pub fn usage_limit_service(&self) -> &dyn UsageLimitService {
         self.usage_limit_service.as_ref()
+    }
+
+    /// Returns the service that limits how many requests each client may make.
+    pub fn rate_limit_service(&self) -> &dyn RateLimitService {
+        self.rate_limit_service.as_ref()
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured here.

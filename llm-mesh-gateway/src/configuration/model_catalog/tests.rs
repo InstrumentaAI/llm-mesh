@@ -53,8 +53,10 @@ impl ConfigurationStore for StaticConfigurationStore {
 
 #[tokio::test]
 async fn store_backed_source_maps_catalog_records() {
+    let model_id = uuid::Uuid::from_u128(1);
     let source = StoreBackedModelCatalogSource::new(Arc::new(StaticConfigurationStore(vec![
         StoredModelCatalogRecord {
+            model_id,
             model_name: "gpt-4o".to_owned(),
             provider_id: Uuid::from_u128(1),
             provider_type: "openai".to_owned(),
@@ -67,6 +69,7 @@ async fn store_backed_source_maps_catalog_records() {
     assert_eq!(
         catalog.models,
         vec![RawModelCatalogRecord {
+            model_id,
             model: "gpt-4o".to_owned(),
             provider_id: Uuid::from_u128(1),
             provider: "openai".to_owned(),

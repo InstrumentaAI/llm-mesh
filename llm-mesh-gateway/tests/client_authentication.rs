@@ -16,7 +16,7 @@ use llm_mesh_gateway::{
         ClientApiKeyHashError, ClientAuthenticationRecord, ClientIdentityProvider,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryProviderService, RequestLimitContext, RequestLimitError, UsageLimitService,
-        default_policy_service,
+        default_policy_service, no_rate_limits,
     },
 };
 use serde_json::Value;
@@ -74,6 +74,7 @@ fn app(authentication_service: Arc<dyn AuthenticationService>) -> axum::Router {
         authentication_service,
         default_policy_service(),
         Arc::new(TestUsageLimitService),
+        no_rate_limits(),
         Arc::new(InMemoryProviderService::default()),
     ))
 }

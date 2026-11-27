@@ -15,13 +15,14 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { provider_id, provider: OpenAi, provider_model: "gpt-4o" },
+    "gpt-4o" -> RouteTarget { model_id, provider_id, provider: OpenAi, provider_model: "gpt-4o" },
 }
 ```
 */
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
     pub(super) models_by_name: HashMap<String, ModelCatalogEntry>,
+    pub(super) model_names_by_id: HashMap<Uuid, String>,
 }
 
 /// Validated model metadata retained in the active catalog snapshot.
@@ -33,6 +34,7 @@ pub struct ModelCatalogEntry {
 /// Unvalidated model-catalog entry loaded through a configuration source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelCatalogRecord {
+    pub model_id: Uuid,
     pub model: String,
     pub provider_id: Uuid,
     pub provider: String,
@@ -57,6 +59,8 @@ pub enum ModelCatalogSnapshotError {
     UnsupportedProvider { model: String, provider: String },
     #[error("model '{model}' appears more than once")]
     DuplicateModel { model: String },
+    #[error("model ID '{model_id}' appears more than once")]
+    DuplicateModelId { model_id: Uuid },
 }
 
 /**

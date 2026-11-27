@@ -7,7 +7,8 @@ use llm_mesh_gateway::{
         ModelCatalogSource, ModelRoutingConfigurationLoader, ModelRoutingSource,
     },
     services::{
-        InMemoryModelCatalogProvider, InMemoryModelRoutingProvider, ModelCatalogSnapshotError,
+        InMemoryModelCatalogProvider, InMemoryModelPermissionProvider,
+        InMemoryModelRoutingProvider, ModelCatalogSnapshotError, ModelPermissionSnapshot,
         ModelRoutingPolicyService, ModelRoutingSnapshotError, PolicyService, RawModelCatalogRecord,
         RawModelCatalogSnapshot, RawModelRoutingRecord, RawModelRoutingSnapshot,
         build_model_catalog_snapshot, build_model_routing_snapshot,
@@ -40,10 +41,8 @@ async fn routing_and_model_loaders_publish_to_request_services() {
     let routing_loader = ModelRoutingConfigurationLoader::new(
         Arc::new(StaticRoutingSource(RawModelRoutingSnapshot {
             routes: vec![RawModelRoutingRecord {
+                model_id: Uuid::from_u128(2),
                 alias: "small".to_owned(),
-                provider_id: Uuid::from_u128(1),
-                provider: "openai".to_owned(),
-                provider_model: "gpt-4o-mini".to_owned(),
             }],
         })),
         routes.clone(),
@@ -51,6 +50,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
     let model_loader = ModelCatalogConfigurationLoader::new(
         Arc::new(StaticModelCatalogSource(RawModelCatalogSnapshot {
             models: vec![RawModelCatalogRecord {
+                model_id: Uuid::from_u128(2),
                 model: "gpt-4o".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
@@ -60,14 +60,20 @@ async fn routing_and_model_loaders_publish_to_request_services() {
         })),
         models.clone(),
     );
-    let policy = ModelRoutingPolicyService::new(routes, models);
+    let policy = ModelRoutingPolicyService::with_permissions(
+        routes,
+        models,
+        Arc::new(InMemoryModelPermissionProvider::new(
+            ModelPermissionSnapshot::default(),
+        )),
+    );
 
     routing_loader.load().await.unwrap();
     model_loader.load().await.unwrap();
 
     let alias = policy.route_model("small", &[]).await.unwrap();
     let raw_model = policy.route_model("gpt-4o", &[]).await.unwrap();
-    assert_eq!(alias.provider_model, "gpt-4o-mini");
+    assert_eq!(alias.provider_model, "gpt-4o");
     assert_eq!(raw_model.provider_model, "gpt-4o");
 }
 
@@ -76,16 +82,12 @@ fn routing_builder_rejects_duplicate_aliases() {
     let error = build_model_routing_snapshot(RawModelRoutingSnapshot {
         routes: vec![
             RawModelRoutingRecord {
+                model_id: Uuid::from_u128(1),
                 alias: "small".to_owned(),
-                provider_id: Uuid::from_u128(1),
-                provider: "openai".to_owned(),
-                provider_model: "first".to_owned(),
             },
             RawModelRoutingRecord {
+                model_id: Uuid::from_u128(2),
                 alias: "small".to_owned(),
-                provider_id: Uuid::from_u128(1),
-                provider: "openai".to_owned(),
-                provider_model: "second".to_owned(),
             },
         ],
     })
@@ -105,6 +107,7 @@ fn model_catalog_builder_rejects_duplicate_models() {
     let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
         models: vec![
             RawModelCatalogRecord {
+                model_id: Uuid::from_u128(1),
                 model: "gpt-4o".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
@@ -112,6 +115,7 @@ fn model_catalog_builder_rejects_duplicate_models() {
                 created_at: 1_789_156_800,
             },
             RawModelCatalogRecord {
+                model_id: Uuid::from_u128(2),
                 model: "gpt-4o".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
@@ -128,5 +132,37 @@ fn model_catalog_builder_rejects_duplicate_models() {
         ModelCatalogSnapshotError::DuplicateModel {
             model: "gpt-4o".to_owned()
         }
+    );
+}
+
+#[test]
+fn model_catalog_builder_rejects_duplicate_model_ids() {
+    let model_id = Uuid::from_u128(1);
+    let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
+        models: vec![
+            RawModelCatalogRecord {
+                model_id,
+                model: "first".to_owned(),
+                provider_id: Uuid::from_u128(1),
+                provider: "openai".to_owned(),
+                provider_model: "first".to_owned(),
+                created_at: 1_789_156_800,
+            },
+            RawModelCatalogRecord {
+                model_id,
+                model: "second".to_owned(),
+                provider_id: Uuid::from_u128(1),
+                provider: "openai".to_owned(),
+                provider_model: "second".to_owned(),
+                created_at: 1_789_156_800,
+            },
+        ],
+    })
+    .err()
+    .unwrap();
+
+    assert_eq!(
+        error,
+        ModelCatalogSnapshotError::DuplicateModelId { model_id }
     );
 }

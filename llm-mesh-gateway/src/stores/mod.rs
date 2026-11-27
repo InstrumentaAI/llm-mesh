@@ -16,4 +16,6 @@ pub use postgres::{PostgresConfigurationStore, PostgresConfigurationStoreBuildEr
 pub use rate_limit::{Admission, RateLimitCounter, RateLimitStore};
 pub use redis::RedisUsageStore;
 pub use usage::{RuntimeBudgetPolicy, UsageStore, UsageStoreError};
-pub use usage_factory::{UsageStoreBuildError, default_usage_store};
+pub use usage_factory::{
+    RuntimeStores, UsageStoreBuildError, default_runtime_stores, default_usage_store,
+};

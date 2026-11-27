@@ -41,6 +41,7 @@ impl ModelCatalogSource for StoreBackedModelCatalogSource {
             .await?
             .into_iter()
             .map(|record| RawModelCatalogRecord {
+                model_id: record.model_id,
                 model: record.model_name.clone(),
                 provider_id: record.provider_id,
                 provider: record.provider_type,
