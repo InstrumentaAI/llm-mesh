@@ -10,6 +10,7 @@ use crate::providers::ProviderId;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteTarget {
     pub model_id: Uuid,
+    pub provider_id: Uuid,
     pub provider: ProviderId,
     pub provider_model: String,
 }

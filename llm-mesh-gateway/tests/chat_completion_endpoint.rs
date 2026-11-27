@@ -14,17 +14,17 @@ use llm_mesh_gateway::{
     app_state::AppState,
     providers::{
         ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError,
-        ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
+        ProviderErrorKind, ProviderId, ProviderSnapshot, ResponseEventStream, ResponseStreamEvent,
     },
     routes::router,
     services::{
         ApiKeyAuthenticationService, ClientApiKeyHash, ClientAuthenticationRecord,
         ClientIdentitySnapshot, ClientStatus, InMemoryClientIdentityProvider,
         InMemoryModelCatalogProvider, InMemoryModelPermissionProvider,
-        InMemoryModelRoutingProvider, ModelCatalogSnapshot, ModelPermissionEffect,
-        ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, RateLimitError,
-        RateLimitService, RequestLimitContext, RequestLimitError, RouteTarget, UsageLimitService,
-        no_rate_limits,
+        InMemoryModelRoutingProvider, InMemoryProviderService, ModelCatalogSnapshot,
+        ModelPermissionEffect, ModelPermissionSnapshot, ModelRoutingPolicyService,
+        ModelRoutingSnapshot, RateLimitError, RateLimitService, RequestLimitContext,
+        RequestLimitError, RouteTarget, UsageLimitService, no_rate_limits,
     },
 };
 use serde_json::json;
@@ -39,6 +39,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
+const PROVIDER_CONNECTION_ID: Uuid = Uuid::from_u128(10);
 const TEST_CLIENT_ID: Uuid = Uuid::from_u128(1);
 const GENERATION_MODEL_ID: Uuid = Uuid::from_u128(2);
 const EMBEDDING_MODEL_ID: Uuid = Uuid::from_u128(3);
@@ -339,10 +340,15 @@ impl RateLimitService for RejectingRateLimitService {
     }
 }
 
-fn test_provider_registry() -> Arc<ProviderRegistry> {
-    Arc::new(ProviderRegistry::new([
-        Arc::new(TestProvider::default()) as Arc<dyn Provider>
-    ]))
+fn test_provider_snapshot() -> ProviderSnapshot {
+    provider_snapshot(TestProvider::default())
+}
+
+fn provider_snapshot(provider: TestProvider) -> ProviderSnapshot {
+    ProviderSnapshot::from([(
+        PROVIDER_CONNECTION_ID,
+        Arc::new(provider) as Arc<dyn Provider>,
+    )])
 }
 
 fn default_permissions() -> ModelPermissionSnapshot {
@@ -367,17 +373,17 @@ fn default_permissions() -> ModelPermissionSnapshot {
 }
 
 fn test_app_state() -> (AppState, Arc<TestUsageMetrics>) {
-    app_state_with(test_provider_registry())
+    app_state_with(test_provider_snapshot())
 }
 
-/// Builds the chat fixture over a caller-supplied registry.
-fn app_state_with(providers: Arc<ProviderRegistry>) -> (AppState, Arc<TestUsageMetrics>) {
+/// Builds the chat fixture over a caller-supplied provider snapshot.
+fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<TestUsageMetrics>) {
     build_app_state(providers, no_rate_limits(), default_permissions())
 }
 
 /// Builds the endpoint fixture with caller-controlled model permissions.
 fn app_state_with_permissions(
-    providers: Arc<ProviderRegistry>,
+    providers: ProviderSnapshot,
     permissions: ModelPermissionSnapshot,
 ) -> (AppState, Arc<TestUsageMetrics>) {
     build_app_state(providers, no_rate_limits(), permissions)
@@ -385,14 +391,14 @@ fn app_state_with_permissions(
 
 /// Builds the endpoint fixture with a caller-controlled rate-limit service.
 fn app_state_with_rate_limits(
-    providers: Arc<ProviderRegistry>,
+    providers: ProviderSnapshot,
     rate_limit_service: Arc<dyn RateLimitService>,
 ) -> (AppState, Arc<TestUsageMetrics>) {
     build_app_state(providers, rate_limit_service, default_permissions())
 }
 
 fn build_app_state(
-    providers: Arc<ProviderRegistry>,
+    providers: ProviderSnapshot,
     rate_limit_service: Arc<dyn RateLimitService>,
     permissions: ModelPermissionSnapshot,
 ) -> (AppState, Arc<TestUsageMetrics>) {
@@ -414,6 +420,7 @@ fn build_app_state(
             "gpt-4o-mini".to_owned(),
             RouteTarget {
                 model_id: GENERATION_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o-mini".to_owned(),
             },
@@ -423,6 +430,7 @@ fn build_app_state(
             "text-embedding-3-small".to_owned(),
             RouteTarget {
                 model_id: EMBEDDING_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "text-embedding-3-small".to_owned(),
             },
@@ -432,6 +440,7 @@ fn build_app_state(
             "gpt-6-luna".to_owned(),
             RouteTarget {
                 model_id: DECISION_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-6-luna".to_owned(),
             },
@@ -441,6 +450,7 @@ fn build_app_state(
             "gpt-4o".to_owned(),
             RouteTarget {
                 model_id: FALLBACK_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o".to_owned(),
             },
@@ -465,7 +475,7 @@ fn build_app_state(
             metrics: Arc::clone(&metrics),
         }),
         rate_limit_service,
-        providers,
+        Arc::new(InMemoryProviderService::new(providers)),
     );
 
     (state, metrics)
@@ -530,10 +540,13 @@ async fn returns_decision_response_and_tracks_usage() {
 
 #[tokio::test]
 async fn returns_decision_provider_error_without_tracking_usage() {
-    let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
-        fail_decision: true,
-        ..Default::default()
-    }) as Arc<dyn Provider>]));
+    let providers = ProviderSnapshot::from([(
+        PROVIDER_CONNECTION_ID,
+        Arc::new(TestProvider {
+            fail_decision: true,
+            ..Default::default()
+        }) as Arc<dyn Provider>,
+    )]);
     let (state, metrics) = app_state_with(providers);
     let request = Request::post("/v1/decisions")
         .header("content-type", "application/json")
@@ -569,9 +582,7 @@ async fn uses_the_next_chat_model_after_a_provider_failure() {
         chat_attempts: Arc::clone(&attempts),
         ..Default::default()
     };
-    let (state, metrics) = app_state_with(Arc::new(ProviderRegistry::new([
-        Arc::new(provider) as Arc<dyn Provider>
-    ])));
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -616,12 +627,7 @@ async fn uses_an_allowed_fallback_when_the_primary_model_is_denied() {
             ModelPermissionEffect::Allow,
         ),
     ]);
-    let (state, metrics) = app_state_with_permissions(
-        Arc::new(ProviderRegistry::new([
-            Arc::new(provider) as Arc<dyn Provider>
-        ])),
-        permissions,
-    );
+    let (state, metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -664,12 +670,7 @@ async fn stops_with_forbidden_when_a_reached_fallback_is_denied() {
             ModelPermissionEffect::Deny,
         ),
     ]);
-    let (state, _metrics) = app_state_with_permissions(
-        Arc::new(ProviderRegistry::new([
-            Arc::new(provider) as Arc<dyn Provider>
-        ])),
-        permissions,
-    );
+    let (state, _metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -700,9 +701,7 @@ async fn returns_only_the_last_provider_error_when_every_chat_model_fails() {
         chat_attempts: Arc::clone(&attempts),
         ..Default::default()
     };
-    let (state, _metrics) = app_state_with(Arc::new(ProviderRegistry::new([
-        Arc::new(provider) as Arc<dyn Provider>
-    ])));
+    let (state, _metrics) = app_state_with(provider_snapshot(provider));
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -799,7 +798,7 @@ async fn rejects_unknown_embedding_model() {
 
 #[tokio::test]
 async fn returns_service_unavailable_when_embedding_provider_is_not_configured() {
-    let (state, metrics) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let (state, metrics) = app_state_with(ProviderSnapshot::default());
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -820,10 +819,13 @@ async fn returns_service_unavailable_when_embedding_provider_is_not_configured()
 
 #[tokio::test]
 async fn returns_embedding_provider_error() {
-    let providers = Arc::new(ProviderRegistry::new([Arc::new(TestProvider {
-        fail_embedding: true,
-        ..Default::default()
-    }) as Arc<dyn Provider>]));
+    let providers = ProviderSnapshot::from([(
+        PROVIDER_CONNECTION_ID,
+        Arc::new(TestProvider {
+            fail_embedding: true,
+            ..Default::default()
+        }) as Arc<dyn Provider>,
+    )]);
     let (state, metrics) = app_state_with(providers);
     let request = Request::post("/v1/embeddings")
         .header("content-type", "application/json")
@@ -943,9 +945,7 @@ async fn opens_the_fallback_chat_stream_when_the_primary_stream_cannot_open() {
         stream_attempts: Arc::clone(&attempts),
         ..Default::default()
     };
-    let (state, metrics) = app_state_with(Arc::new(ProviderRegistry::new([
-        Arc::new(provider) as Arc<dyn Provider>
-    ])));
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -984,9 +984,7 @@ async fn does_not_fallback_after_the_primary_chat_stream_has_opened() {
         stream_attempts: Arc::clone(&attempts),
         ..Default::default()
     };
-    let (state, _metrics) = app_state_with(Arc::new(ProviderRegistry::new([
-        Arc::new(provider) as Arc<dyn Provider>
-    ])));
+    let (state, _metrics) = app_state_with(provider_snapshot(provider));
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -1012,10 +1010,10 @@ async fn does_not_fallback_after_the_primary_chat_stream_has_opened() {
 
 /// Verifies that routing to a provider with no adapter reports a gateway failure, not a
 /// client error. The catalog is built directly here so the snapshot can name a provider the
-/// registry does not hold.
+/// provider service does not hold.
 #[tokio::test]
 async fn returns_service_unavailable_when_routed_provider_is_not_configured() {
-    let (state, _metrics) = app_state_with(Arc::new(ProviderRegistry::default()));
+    let (state, _metrics) = app_state_with(ProviderSnapshot::default());
     let request = Request::post("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -1051,7 +1049,7 @@ fn chat_request() -> Request<Body> {
 #[tokio::test]
 async fn returns_too_many_requests_when_the_rate_limit_is_exceeded() {
     let (state, metrics) = app_state_with_rate_limits(
-        test_provider_registry(),
+        test_provider_snapshot(),
         Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
             retry_after_seconds: 7,
         })),
@@ -1072,7 +1070,7 @@ async fn returns_too_many_requests_when_the_rate_limit_is_exceeded() {
 #[tokio::test]
 async fn returns_service_unavailable_when_the_rate_limit_store_is_unreachable() {
     let (state, _metrics) = app_state_with_rate_limits(
-        test_provider_registry(),
+        test_provider_snapshot(),
         Arc::new(RejectingRateLimitService(|| {
             RateLimitError::Unavailable("redis down".to_owned())
         })),
@@ -1091,7 +1089,7 @@ async fn returns_service_unavailable_when_the_rate_limit_store_is_unreachable() 
 #[tokio::test]
 async fn returns_too_many_requests_for_embeddings_when_the_rate_limit_is_exceeded() {
     let (state, metrics) = app_state_with_rate_limits(
-        test_provider_registry(),
+        test_provider_snapshot(),
         Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
             retry_after_seconds: 7,
         })),
@@ -1119,7 +1117,7 @@ async fn returns_too_many_requests_for_embeddings_when_the_rate_limit_is_exceede
 #[tokio::test]
 async fn returns_too_many_requests_for_decisions_when_the_rate_limit_is_exceeded() {
     let (state, metrics) = app_state_with_rate_limits(
-        test_provider_registry(),
+        test_provider_snapshot(),
         Arc::new(RejectingRateLimitService(|| RateLimitError::Exceeded {
             retry_after_seconds: 7,
         })),

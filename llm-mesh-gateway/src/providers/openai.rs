@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, env, sync::Arc, time::Duration};
+use std::{collections::VecDeque, time::Duration};
 
 use async_trait::async_trait;
 use futures_util::{StreamExt, stream};
@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{
     ChatCompletionEventStream, ChatCompletionStreamEvent, Provider, ProviderError,
-    ProviderErrorKind, ProviderId, ProviderRegistry, ResponseEventStream, ResponseStreamEvent,
+    ProviderErrorKind, ProviderId, ResponseEventStream, ResponseStreamEvent,
 };
 use crate::api::v1::models::{
     ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse, DecisionRequest,
@@ -40,26 +40,6 @@ impl OpenAiProviderConfiguration {
             api_key,
             timeout: timeout.unwrap_or(Duration::from_secs(DEFAULT_OPENAI_TIMEOUT_SECONDS)),
         }
-    }
-
-    /**
-    Loads the OpenAI configuration from the process environment.
-
-    Returns `None` when no API key is present, so the provider is left out of the registry
-    rather than registered in a state where every call would fail.
-    */
-    pub fn from_env() -> Option<Self> {
-        let api_key = env::var("OPENAI_API_KEY").ok()?;
-        if api_key.trim().is_empty() {
-            return None;
-        }
-
-        Some(Self::new(
-            env::var("OPENAI_BASE_URL").ok(),
-            env::var("OPENAI_API_VERSION").ok(),
-            api_key,
-            None,
-        ))
     }
 }
 
@@ -799,21 +779,6 @@ impl Provider for OpenAiProvider {
 
         Ok(events)
     }
-}
-
-/**
-Builds the registry of providers this deployment can call.
-
-A provider whose credentials are absent is left out rather than registered in an unusable
-state, so an empty registry is the accurate report that nothing can be served yet.
-*/
-pub fn default_provider_registry() -> ProviderRegistry {
-    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
-    if let Some(configuration) = OpenAiProviderConfiguration::from_env() {
-        providers.push(Arc::new(OpenAiProvider::new(configuration)));
-    }
-
-    ProviderRegistry::new(providers)
 }
 
 #[cfg(test)]

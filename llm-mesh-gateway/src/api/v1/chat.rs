@@ -66,7 +66,7 @@ async fn execute_with_fallback(
             continue;
         }
 
-        let Some(provider) = state.provider(target.provider) else {
+        let Some(provider) = state.provider(target.provider_id) else {
             last_error = Some(ApiError::ProviderNotConfigured(target.provider));
             continue;
         };

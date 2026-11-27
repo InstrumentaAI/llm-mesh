@@ -43,6 +43,7 @@ impl ModelCatalogSource for StoreBackedModelCatalogSource {
             .map(|record| RawModelCatalogRecord {
                 model_id: record.model_id,
                 model: record.model_name.clone(),
+                provider_id: record.provider_id,
                 provider: record.provider_type,
                 provider_model: record.model_name,
                 created_at: record.created_at,

@@ -1,13 +1,16 @@
 use std::sync::Arc;
 
-use crate::providers::{Provider, ProviderId, ProviderRegistry, default_provider_registry};
+use uuid::Uuid;
+
+use crate::providers::Provider;
 use crate::services::{
     ApiKeyAuthenticationService, AuthenticationService, BudgetPolicyService,
     ClientIdentitySnapshot, DefaultRateLimitService, InMemoryClientIdentityProvider,
     InMemoryModelCatalogProvider, InMemoryModelPermissionProvider, InMemoryModelRoutingProvider,
-    InMemoryRateLimitPolicyProvider, ModelCatalogSnapshot, ModelPermissionSnapshot,
-    ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService, RateLimitPolicySnapshot,
-    RateLimitService, UsageLimitService, default_usage_limit_service,
+    InMemoryProviderService, InMemoryRateLimitPolicyProvider, ModelCatalogSnapshot,
+    ModelPermissionSnapshot, ModelRoutingPolicyService, ModelRoutingSnapshot, PolicyService,
+    ProviderService, RateLimitPolicySnapshot, RateLimitService, UsageLimitService,
+    default_usage_limit_service,
 };
 use crate::stores::{RuntimeStores, UsageStoreBuildError, default_runtime_stores};
 
@@ -23,7 +26,7 @@ pub struct AppState {
     usage_limit_service: Arc<dyn UsageLimitService>,
     rate_limit_service: Arc<dyn RateLimitService>,
     budget_policy_service: Option<Arc<BudgetPolicyService>>,
-    providers: Arc<ProviderRegistry>,
+    provider_service: Arc<dyn ProviderService>,
     configuration: Option<ConfigurationSnapshotProviders>,
 }
 
@@ -35,6 +38,7 @@ pub struct ConfigurationSnapshotProviders {
     model_catalog: Arc<InMemoryModelCatalogProvider>,
     model_permissions: Arc<InMemoryModelPermissionProvider>,
     rate_limit_policies: Arc<InMemoryRateLimitPolicyProvider>,
+    providers: Arc<InMemoryProviderService>,
 }
 
 impl Default for ConfigurationSnapshotProviders {
@@ -55,6 +59,7 @@ impl Default for ConfigurationSnapshotProviders {
             rate_limit_policies: Arc::new(InMemoryRateLimitPolicyProvider::new(
                 RateLimitPolicySnapshot::default(),
             )),
+            providers: Arc::new(InMemoryProviderService::default()),
         }
     }
 }
@@ -80,6 +85,10 @@ impl ConfigurationSnapshotProviders {
         Arc::clone(&self.rate_limit_policies)
     }
 
+    pub fn providers(&self) -> Arc<InMemoryProviderService> {
+        Arc::clone(&self.providers)
+    }
+
     /// Returns whether every serving provider has published its initial validated snapshot.
     pub fn is_ready(&self) -> bool {
         self.client_identities.is_ready()
@@ -87,6 +96,7 @@ impl ConfigurationSnapshotProviders {
             && self.model_catalog.is_ready()
             && self.model_permissions.is_ready()
             && self.rate_limit_policies.is_ready()
+            && self.providers.is_ready()
     }
 }
 
@@ -135,7 +145,7 @@ impl AppState {
             policy_service,
             default_usage_limit_service(stores.usage),
             rate_limit_service,
-            Arc::new(default_provider_registry()),
+            configuration.providers(),
         )
         .with_configuration_snapshot_providers(configuration)
     }
@@ -146,7 +156,7 @@ impl AppState {
         policy_service: Arc<dyn PolicyService>,
         usage_limit_service: Arc<dyn UsageLimitService>,
         rate_limit_service: Arc<dyn RateLimitService>,
-        providers: Arc<ProviderRegistry>,
+        provider_service: Arc<dyn ProviderService>,
     ) -> Self {
         Self {
             authentication_service,
@@ -154,7 +164,7 @@ impl AppState {
             usage_limit_service,
             rate_limit_service,
             budget_policy_service: None,
-            providers,
+            provider_service,
             configuration: None,
         }
     }
@@ -198,13 +208,8 @@ impl AppState {
     }
 
     /// Returns the adapter for a routed provider, or `None` when it is not configured here.
-    pub fn provider(&self, id: ProviderId) -> Option<&dyn Provider> {
-        self.providers.get(id)
-    }
-
-    /// Returns the provider registry supplied to configuration loaders.
-    pub fn providers(&self) -> Arc<ProviderRegistry> {
-        Arc::clone(&self.providers)
+    pub fn provider(&self, provider_id: Uuid) -> Option<Arc<dyn Provider>> {
+        self.provider_service.provider(provider_id)
     }
 
     /** Returns whether every required configuration domain has completed its initial load. */

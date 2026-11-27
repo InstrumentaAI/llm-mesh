@@ -44,7 +44,7 @@ async fn create(
     request.model = routed.provider_model;
 
     let provider = state
-        .provider(routed.provider)
+        .provider(routed.provider_id)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
     // Budget first: it only reads. The rate check counts the request, and a request the budget

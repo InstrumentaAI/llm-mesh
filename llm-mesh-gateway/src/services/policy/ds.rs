@@ -12,6 +12,7 @@ use crate::services::routing::{ModelRoutingProvider, RouteTarget};
 #[derive(Debug)]
 pub struct RoutedModel {
     pub model_id: Uuid,
+    pub provider_id: Uuid,
     pub provider: ProviderId,
     pub provider_model: String,
     /// Fallback targets resolved in the order requested by the client.
@@ -23,6 +24,7 @@ impl RoutedModel {
     pub fn into_targets(self) -> impl Iterator<Item = RouteTarget> {
         std::iter::once(RouteTarget {
             model_id: self.model_id,
+            provider_id: self.provider_id,
             provider: self.provider,
             provider_model: self.provider_model,
         })

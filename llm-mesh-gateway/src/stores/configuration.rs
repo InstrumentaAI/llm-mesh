@@ -22,6 +22,7 @@ pub struct StoredClientAuthenticationRecord {
 pub struct StoredModelCatalogRecord {
     pub model_id: Uuid,
     pub model_name: String,
+    pub provider_id: Uuid,
     pub provider_type: String,
     pub created_at: i64,
 }

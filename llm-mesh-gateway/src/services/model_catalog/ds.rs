@@ -15,8 +15,7 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { model_id, provider: OpenAi, provider_model: "gpt-4o" },
-    "gpt-4o-mini" -> RouteTarget { model_id, provider: OpenAi, provider_model: "gpt-4o-mini" },
+    "gpt-4o" -> RouteTarget { model_id, provider_id, provider: OpenAi, provider_model: "gpt-4o" },
 }
 ```
 */
@@ -37,6 +36,7 @@ pub struct ModelCatalogEntry {
 pub struct RawModelCatalogRecord {
     pub model_id: Uuid,
     pub model: String,
+    pub provider_id: Uuid,
     pub provider: String,
     pub provider_model: String,
     pub created_at: i64,

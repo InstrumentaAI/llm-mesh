@@ -14,6 +14,7 @@ fn fallbacks(names: &[&str]) -> Vec<String> {
 fn target(model_id: u128, provider_model: &str) -> RouteTarget {
     RouteTarget {
         model_id: Uuid::from_u128(model_id),
+        provider_id: Uuid::from_u128(1),
         provider: ProviderId::OpenAi,
         provider_model: provider_model.to_owned(),
     }

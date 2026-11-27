@@ -107,6 +107,7 @@ impl PolicyService for ModelRoutingPolicyService {
 
         Ok(RoutedModel {
             model_id: primary.model_id,
+            provider_id: primary.provider_id,
             provider: primary.provider,
             provider_model: primary.provider_model,
             model_fallbacks,

@@ -43,6 +43,7 @@ const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     SELECT
         m.id AS model_id,
         m.name AS model_name,
+        p.id AS provider_id,
         p.provider_type,
         m.created_at
     FROM models AS m
@@ -225,20 +226,24 @@ impl ConfigurationStore for PostgresConfigurationStore {
     async fn load_model_catalog(
         &self,
     ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
-        let rows =
-            sqlx::query_as::<_, (Uuid, String, String, OffsetDateTime)>(LOAD_MODEL_CATALOG_QUERY)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|error| Self::map_query_error(LOAD_MODEL_CATALOG_OPERATION, error))?;
+        let rows = sqlx::query_as::<_, (Uuid, String, Uuid, String, OffsetDateTime)>(
+            LOAD_MODEL_CATALOG_QUERY,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| Self::map_query_error(LOAD_MODEL_CATALOG_OPERATION, error))?;
 
         Ok(rows
             .into_iter()
             .map(
-                |(model_id, model_name, provider_type, created_at)| StoredModelCatalogRecord {
-                    model_id,
-                    model_name,
-                    provider_type,
-                    created_at: created_at.unix_timestamp(),
+                |(model_id, model_name, provider_id, provider_type, created_at)| {
+                    StoredModelCatalogRecord {
+                        model_id,
+                        model_name,
+                        provider_id,
+                        provider_type,
+                        created_at: created_at.unix_timestamp(),
+                    }
                 },
             )
             .collect())

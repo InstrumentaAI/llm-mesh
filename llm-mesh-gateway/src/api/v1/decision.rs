@@ -33,7 +33,7 @@ async fn create(
     request.model = routed.provider_model;
 
     let provider = state
-        .provider(routed.provider)
+        .provider(routed.provider_id)
         .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
 
     // Check the token budget before the request rate limit. The rate check adds this

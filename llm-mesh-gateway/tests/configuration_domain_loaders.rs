@@ -52,6 +52,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
             models: vec![RawModelCatalogRecord {
                 model_id: Uuid::from_u128(2),
                 model: "gpt-4o".to_owned(),
+                provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "gpt-4o".to_owned(),
                 created_at: 1_789_156_800,
@@ -108,6 +109,7 @@ fn model_catalog_builder_rejects_duplicate_models() {
             RawModelCatalogRecord {
                 model_id: Uuid::from_u128(1),
                 model: "gpt-4o".to_owned(),
+                provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
                 created_at: 1_789_156_800,
@@ -115,6 +117,7 @@ fn model_catalog_builder_rejects_duplicate_models() {
             RawModelCatalogRecord {
                 model_id: Uuid::from_u128(2),
                 model: "gpt-4o".to_owned(),
+                provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),
                 created_at: 1_789_156_800,
@@ -140,6 +143,7 @@ fn model_catalog_builder_rejects_duplicate_model_ids() {
             RawModelCatalogRecord {
                 model_id,
                 model: "first".to_owned(),
+                provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
                 created_at: 1_789_156_800,
@@ -147,6 +151,7 @@ fn model_catalog_builder_rejects_duplicate_model_ids() {
             RawModelCatalogRecord {
                 model_id,
                 model: "second".to_owned(),
+                provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),
                 created_at: 1_789_156_800,
