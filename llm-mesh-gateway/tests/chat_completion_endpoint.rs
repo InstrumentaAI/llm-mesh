@@ -45,6 +45,8 @@ const GENERATION_MODEL_ID: Uuid = Uuid::from_u128(2);
 const EMBEDDING_MODEL_ID: Uuid = Uuid::from_u128(3);
 const FALLBACK_MODEL_ID: Uuid = Uuid::from_u128(4);
 const DECISION_MODEL_ID: Uuid = Uuid::from_u128(5);
+const EMBEDDING_FALLBACK_MODEL_ID: Uuid = Uuid::from_u128(6);
+const DECISION_FALLBACK_MODEL_ID: Uuid = Uuid::from_u128(7);
 
 #[derive(Default)]
 struct TestUsageMetrics {
@@ -90,10 +92,18 @@ struct TestProvider {
     fail_decision: bool,
     fail_embedding: bool,
     chat_failures: HashMap<String, &'static str>,
+    decision_failures: HashMap<String, &'static str>,
+    embedding_failures: HashMap<String, &'static str>,
+    response_failures: HashMap<String, &'static str>,
     stream_open_failures: HashMap<String, &'static str>,
+    response_stream_open_failures: HashMap<String, &'static str>,
     stream_body_failure_model: Option<String>,
     chat_attempts: Arc<Mutex<Vec<String>>>,
+    decision_attempts: Arc<Mutex<Vec<String>>>,
+    embedding_attempts: Arc<Mutex<Vec<String>>>,
+    response_attempts: Arc<Mutex<Vec<String>>>,
     stream_attempts: Arc<Mutex<Vec<String>>>,
+    response_stream_attempts: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait]
@@ -200,12 +210,24 @@ impl Provider for TestProvider {
     }
 
     async fn decision(&self, request: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+        self.decision_attempts
+            .lock()
+            .unwrap()
+            .push(request.model.clone());
         if self.fail_decision {
             return Err(ProviderError::new(
                 ProviderErrorKind::InvalidRequest,
                 ProviderId::OpenAi,
                 Some(400),
                 "invalid decision input",
+            ));
+        }
+        if let Some(message) = self.decision_failures.get(&request.model) {
+            return Err(ProviderError::new(
+                ProviderErrorKind::ProviderUnavailable,
+                ProviderId::OpenAi,
+                Some(503),
+                *message,
             ));
         }
 
@@ -230,12 +252,24 @@ impl Provider for TestProvider {
         &self,
         request: &EmbeddingRequest,
     ) -> Result<EmbeddingResponse, ProviderError> {
+        self.embedding_attempts
+            .lock()
+            .unwrap()
+            .push(request.model.clone());
         if self.fail_embedding {
             return Err(ProviderError::new(
                 ProviderErrorKind::InvalidRequest,
                 ProviderId::OpenAi,
                 Some(400),
                 "invalid embedding input",
+            ));
+        }
+        if let Some(message) = self.embedding_failures.get(&request.model) {
+            return Err(ProviderError::new(
+                ProviderErrorKind::ProviderUnavailable,
+                ProviderId::OpenAi,
+                Some(503),
+                *message,
             ));
         }
 
@@ -258,6 +292,19 @@ impl Provider for TestProvider {
     }
 
     async fn response(&self, request: &ResponseRequest) -> Result<ModelResponse, ProviderError> {
+        self.response_attempts
+            .lock()
+            .unwrap()
+            .push(request.model.clone());
+        if let Some(message) = self.response_failures.get(&request.model) {
+            return Err(ProviderError::new(
+                ProviderErrorKind::ProviderUnavailable,
+                ProviderId::OpenAi,
+                Some(503),
+                *message,
+            ));
+        }
+
         Ok(ModelResponse {
             id: "resp-test".to_owned(),
             object: "response".to_owned(),
@@ -284,6 +331,19 @@ impl Provider for TestProvider {
         &self,
         request: &ResponseRequest,
     ) -> Result<ResponseEventStream, ProviderError> {
+        self.response_stream_attempts
+            .lock()
+            .unwrap()
+            .push(request.model.clone());
+        if let Some(message) = self.response_stream_open_failures.get(&request.model) {
+            return Err(ProviderError::new(
+                ProviderErrorKind::ProviderUnavailable,
+                ProviderId::OpenAi,
+                Some(503),
+                *message,
+            ));
+        }
+
         Ok(stream::iter([
             Ok(ResponseStreamEvent {
                 event: json!({
@@ -367,6 +427,14 @@ fn default_permissions() -> ModelPermissionSnapshot {
         ),
         (
             (TEST_CLIENT_ID, DECISION_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+        (
+            (TEST_CLIENT_ID, EMBEDDING_FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+        (
+            (TEST_CLIENT_ID, DECISION_FALLBACK_MODEL_ID),
             ModelPermissionEffect::Allow,
         ),
     ])
@@ -456,12 +524,34 @@ fn build_app_state(
             },
             1_789_156_800,
         ),
+        (
+            "text-embedding-3-large".to_owned(),
+            RouteTarget {
+                model_id: EMBEDDING_FALLBACK_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
+                provider: ProviderId::OpenAi,
+                provider_model: "text-embedding-3-large".to_owned(),
+            },
+            1_789_156_800,
+        ),
+        (
+            "gpt-6-luna-fallback".to_owned(),
+            RouteTarget {
+                model_id: DECISION_FALLBACK_MODEL_ID,
+                provider_id: PROVIDER_CONNECTION_ID,
+                provider: ProviderId::OpenAi,
+                provider_model: "gpt-6-luna-fallback".to_owned(),
+            },
+            1_789_156_800,
+        ),
     ]);
     let model_routes = ModelRoutingSnapshot::new([
         ("generation-default".to_owned(), GENERATION_MODEL_ID),
         ("embed-default".to_owned(), EMBEDDING_MODEL_ID),
         ("decision-default".to_owned(), DECISION_MODEL_ID),
         ("generation-fallback".to_owned(), FALLBACK_MODEL_ID),
+        ("embed-fallback".to_owned(), EMBEDDING_FALLBACK_MODEL_ID),
+        ("decision-fallback".to_owned(), DECISION_FALLBACK_MODEL_ID),
     ]);
     let policy_service = ModelRoutingPolicyService::with_permissions(
         Arc::new(InMemoryModelRoutingProvider::new(model_routes)),
@@ -532,7 +622,7 @@ async fn returns_decision_response_and_tracks_usage() {
     assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 5);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(body["model"], "decision-default");
+    assert_eq!(body["model"], "gpt-6-luna");
     assert_eq!(body["answers"][0]["name"], "damaged");
     assert_eq!(body["answers"][0]["probability"], 0.95);
     assert_eq!(body["usage"]["total_tokens"], 5);
@@ -572,6 +662,94 @@ async fn returns_decision_provider_error_without_tracking_usage() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["error"]["message"], "invalid decision input");
+}
+
+#[tokio::test]
+async fn uses_the_next_decision_model_after_a_provider_failure() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        decision_failures: HashMap::from([("gpt-6-luna".to_owned(), "primary failed")]),
+        decision_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/decisions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "decision-default",
+                "model_fallbacks": ["decision-fallback"],
+                "input": "hello",
+                "questions": [{
+                    "type": "predicate",
+                    "name": "valid",
+                    "instructions": "Is this input valid?"
+                }]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-6-luna".to_owned(), "gpt-6-luna-fallback".to_owned()]
+    );
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["model"], "gpt-6-luna-fallback");
+}
+
+#[tokio::test]
+async fn uses_an_allowed_decision_fallback_when_the_primary_model_is_denied() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        decision_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let permissions = ModelPermissionSnapshot::new([
+        (
+            (TEST_CLIENT_ID, DECISION_MODEL_ID),
+            ModelPermissionEffect::Deny,
+        ),
+        (
+            (TEST_CLIENT_ID, DECISION_FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+    ]);
+    let (state, metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
+    let request = Request::post("/v1/decisions")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "decision-default",
+                "model_fallbacks": ["decision-fallback"],
+                "input": "hello",
+                "questions": [{
+                    "type": "predicate",
+                    "name": "valid",
+                    "instructions": "Is this input valid?"
+                }]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-6-luna-fallback".to_owned()]
+    );
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -749,7 +927,7 @@ async fn returns_embedding_response_and_tracks_usage() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "list");
-    assert_eq!(body["model"], "embed-default");
+    assert_eq!(body["model"], "text-embedding-3-small");
     assert_eq!(body["data"][0]["embedding"], json!([0.1, -0.2, 0.3]));
     assert_eq!(body["usage"]["total_tokens"], 2);
 }
@@ -849,6 +1027,90 @@ async fn returns_embedding_provider_error() {
 }
 
 #[tokio::test]
+async fn uses_the_next_embedding_model_after_a_provider_failure() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        embedding_failures: HashMap::from([(
+            "text-embedding-3-small".to_owned(),
+            "primary failed",
+        )]),
+        embedding_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "embed-default",
+                "model_fallbacks": ["embed-fallback"],
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec![
+            "text-embedding-3-small".to_owned(),
+            "text-embedding-3-large".to_owned()
+        ]
+    );
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["model"], "text-embedding-3-large");
+}
+
+#[tokio::test]
+async fn uses_an_allowed_embedding_fallback_when_the_primary_model_is_denied() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        embedding_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let permissions = ModelPermissionSnapshot::new([
+        (
+            (TEST_CLIENT_ID, EMBEDDING_MODEL_ID),
+            ModelPermissionEffect::Deny,
+        ),
+        (
+            (TEST_CLIENT_ID, EMBEDDING_FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+    ]);
+    let (state, metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
+    let request = Request::post("/v1/embeddings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "embed-default",
+                "model_fallbacks": ["embed-fallback"],
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["text-embedding-3-large".to_owned()]
+    );
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn returns_buffered_model_response() {
     let (state, metrics) = test_app_state();
     let request = Request::post("/v1/responses")
@@ -870,8 +1132,83 @@ async fn returns_buffered_model_response() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "response");
-    assert_eq!(body["model"], "generation-default");
+    assert_eq!(body["model"], "gpt-4o-mini");
     assert_eq!(body["output"][0]["content"][0]["text"], "hello");
+}
+
+#[tokio::test]
+async fn uses_the_next_response_model_after_a_provider_failure() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        response_failures: HashMap::from([("gpt-4o-mini".to_owned(), "primary failed")]),
+        response_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-4o-mini".to_owned(), "gpt-4o".to_owned()]
+    );
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["model"], "gpt-4o");
+}
+
+#[tokio::test]
+async fn uses_an_allowed_response_fallback_when_the_primary_model_is_denied() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        response_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let permissions = ModelPermissionSnapshot::new([
+        (
+            (TEST_CLIENT_ID, GENERATION_MODEL_ID),
+            ModelPermissionEffect::Deny,
+        ),
+        (
+            (TEST_CLIENT_ID, FALLBACK_MODEL_ID),
+            ModelPermissionEffect::Allow,
+        ),
+    ]);
+    let (state, metrics) = app_state_with_permissions(provider_snapshot(provider), permissions);
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o".to_owned()]);
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -900,10 +1237,51 @@ async fn returns_native_response_stream_as_sse_and_tracks_usage() {
     assert!(body.contains("event: response.output_text.delta"));
     assert!(body.contains("\"delta\":\"hello\""));
     assert!(body.contains("event: response.completed"));
-    assert!(body.contains("\"model\":\"generation-default\""));
-    assert!(!body.contains("\"model\":\"gpt-4o-mini\""));
+    assert!(body.contains("\"model\":\"gpt-4o-mini\""));
+    assert!(!body.contains("\"model\":\"generation-default\""));
     assert!(!body.contains("[DONE]"));
     assert_eq!(metrics.tracked_tokens.load(Ordering::SeqCst), 6);
+}
+
+#[tokio::test]
+async fn opens_the_fallback_response_stream_when_the_primary_stream_cannot_open() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let provider = TestProvider {
+        response_stream_open_failures: HashMap::from([(
+            "gpt-4o-mini".to_owned(),
+            "primary stream failed",
+        )]),
+        response_stream_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let (state, metrics) = app_state_with(provider_snapshot(provider));
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "input": "hello",
+                "stream": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        *attempts.lock().unwrap(),
+        vec!["gpt-4o-mini".to_owned(), "gpt-4o".to_owned()]
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("\"model\":\"gpt-4o\""));
+    assert!(!body.contains("\"model\":\"generation-default\""));
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     app_state::AppState,
     providers::{ProviderError, ProviderErrorKind, ProviderId, ResponseEventStream},
-    services::{AuthenticatedClient, RequestLimitContext, RequestLimitError},
+    services::{AuthenticatedClient, RequestLimitContext, RequestLimitError, RoutedModel},
 };
 
 use super::models::{ApiError, ResponseRequest};
@@ -33,52 +33,92 @@ async fn create(
 ) -> Result<Response, ApiError> {
     let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
     request.validate().map_err(ApiError::InvalidRequest)?;
-    let requested_model = request.model.clone();
 
     let routed = state
         .policy_service()
         .route_model(&request.model, &request.model_fallbacks)
         .await?;
-    // TODO(v2): Validate that the resolved model supports the Responses API. V1 routes by model
-    // name without enforcing endpoint-specific model capabilities.
-    request.model = routed.provider_model;
+    execute_with_fallback(state, client.id, &mut request, routed).await
+}
 
-    let provider = state
-        .provider(routed.provider_id)
-        .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
+/// Tries the primary Responses API target and each fallback in order.
+async fn execute_with_fallback(
+    state: AppState,
+    client_id: uuid::Uuid,
+    request: &mut ResponseRequest,
+    routed: RoutedModel,
+) -> Result<Response, ApiError> {
+    let streaming = request.stream.unwrap_or(false);
+    let mut limits_validated = false;
+    let mut limit_context = None;
+    let mut last_error = None;
 
-    // Budget first: it only reads. The rate check counts the request, and a request the budget
-    // rejects must not count (rate-limiting RFC §2.2).
-    let limit_context = state
-        .usage_limit_service()
-        .validate_limits(client.id)
-        .await?;
-    state.rate_limit_service().check(client.id).await?;
-    if request.stream.unwrap_or(false) {
-        let provider_stream = provider.response_stream(&request).await?;
-        return Ok(streaming_response(
-            state,
-            routed.provider,
-            provider_stream,
-            requested_model,
-            limit_context,
-        ));
+    for target in routed.into_targets() {
+        if let Err(error) = state
+            .policy_service()
+            .authorize_model(client_id, target.model_id)
+        {
+            last_error = Some(ApiError::Policy(error));
+            continue;
+        }
+
+        let Some(provider) = state.provider(target.provider_id) else {
+            last_error = Some(ApiError::ProviderNotConfigured(target.provider));
+            continue;
+        };
+
+        if !limits_validated {
+            // Budget validation only reads, while the rate-limit check counts this client request.
+            limit_context = state
+                .usage_limit_service()
+                .validate_limits(client_id)
+                .await?;
+            state.rate_limit_service().check(client_id).await?;
+            limits_validated = true;
+        }
+
+        // TODO(v2): Validate that the resolved model supports the Responses API. V1 routes by
+        // model name without enforcing endpoint-specific model capabilities.
+        request.model = target.provider_model;
+
+        if streaming {
+            match provider.response_stream(request).await {
+                Ok(provider_stream) => {
+                    return Ok(streaming_response(
+                        state,
+                        target.provider,
+                        provider_stream,
+                        limit_context,
+                    ));
+                }
+                Err(error) => {
+                    last_error = Some(ApiError::Provider(error));
+                    continue;
+                }
+            }
+        }
+
+        match provider.response(request).await {
+            Ok(response) => {
+                if let Some(limit_context) = limit_context.as_ref() {
+                    let total_tokens = response
+                        .total_tokens()
+                        .ok_or(RequestLimitError::MissingUsage)?;
+                    state
+                        .usage_limit_service()
+                        .update_usage(limit_context, total_tokens)
+                        .await?;
+                }
+
+                return Ok(Json(response).into_response());
+            }
+            Err(error) => last_error = Some(ApiError::Provider(error)),
+        }
     }
 
-    let mut response = provider.response(&request).await?;
-    response.model = requested_model;
-
-    if let Some(limit_context) = limit_context {
-        let total_tokens = response
-            .total_tokens()
-            .ok_or(RequestLimitError::MissingUsage)?;
-        state
-            .usage_limit_service()
-            .update_usage(&limit_context, total_tokens)
-            .await?;
-    }
-
-    Ok(Json(response).into_response())
+    Err(last_error.unwrap_or_else(|| {
+        ApiError::InvalidRequest("request did not resolve to a model target".to_owned())
+    }))
 }
 
 /// Converts native provider events into an SSE response and accounts for terminal usage.
@@ -86,12 +126,10 @@ fn streaming_response(
     state: AppState,
     provider: ProviderId,
     provider_stream: ResponseEventStream,
-    requested_model: String,
     limit_context: Option<RequestLimitContext>,
 ) -> Response {
     let client_stream = provider_stream.then(move |result| {
         let state = state.clone();
-        let requested_model = requested_model.clone();
         let limit_context = limit_context.clone();
         async move {
             let event = match result {
@@ -109,7 +147,7 @@ fn streaming_response(
                         ));
                     }
 
-                    match client_event(provider, event.event, &requested_model) {
+                    match client_event(provider, event.event) {
                         Ok(event) => event,
                         Err(error) => response_stream_error_event(error.message, None),
                     }
@@ -134,15 +172,7 @@ fn streaming_response(
 }
 
 /// Builds the client SSE event from the provider's native Responses API JSON event.
-fn client_event(
-    provider: ProviderId,
-    mut event: Value,
-    requested_model: &str,
-) -> Result<Event, ProviderError> {
-    if let Some(model) = event.pointer_mut("/response/model") {
-        *model = Value::String(requested_model.to_owned());
-    }
-
+fn client_event(provider: ProviderId, event: Value) -> Result<Event, ProviderError> {
     let event_type = event
         .get("type")
         .and_then(Value::as_str)
