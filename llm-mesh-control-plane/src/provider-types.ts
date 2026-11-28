@@ -7,6 +7,10 @@ export const SUPPORTED_PROVIDER_TYPES = [
 
 export type ProviderType = (typeof SUPPORTED_PROVIDER_TYPES)[number]["value"];
 
+export type ProviderSettings = {
+  api_version?: string;
+};
+
 export type Provider = {
   id: string;
   name: string;
@@ -17,7 +21,7 @@ export type Provider = {
   enabled: boolean;
   timeoutMs: number | null;
   maxRetries: number;
-  settings: Record<string, unknown>;
+  settings: ProviderSettings;
   createdAt: string;
   updatedAt: string;
 };

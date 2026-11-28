@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Provider } from "@/provider-types";
+import type { Provider, ProviderSettings } from "@/provider-types";
 import { database } from "@/server/database";
 
 import type { ProviderConfiguration } from "./types";
@@ -15,7 +15,7 @@ type ProviderRow = {
   enabled: boolean;
   timeout_ms: number | null;
   max_retries: number;
-  settings: Record<string, unknown>;
+  settings: ProviderSettings;
   created_at: Date;
   updated_at: Date;
 };

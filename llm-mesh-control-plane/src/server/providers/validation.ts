@@ -1,4 +1,4 @@
-import { isSupportedProviderType } from "@/provider-types";
+import { isSupportedProviderType, type ProviderSettings } from "@/provider-types";
 
 import type { ProviderConfiguration, ProviderUpdate } from "./types";
 
@@ -98,7 +98,7 @@ function nullablePositiveInteger(value: unknown, field: string) {
   return value as number;
 }
 
-function providerSettings(value: unknown) {
+function providerSettings(value: unknown): ProviderSettings {
   if (value === undefined) {
     return {};
   }
@@ -117,7 +117,7 @@ function providerSettings(value: unknown) {
     throw new ProviderValidationError("settings.api_version must be a string");
   }
 
-  return settings;
+  return settings as ProviderSettings;
 }
 
 function baseUrl(value: unknown) {

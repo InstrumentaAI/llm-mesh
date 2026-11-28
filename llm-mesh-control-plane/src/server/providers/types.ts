@@ -1,4 +1,4 @@
-import type { ProviderType } from "@/provider-types";
+import type { ProviderSettings, ProviderType } from "@/provider-types";
 
 export type ProviderConfiguration = {
   name: string;
@@ -9,7 +9,7 @@ export type ProviderConfiguration = {
   enabled: boolean;
   timeoutMs: number | null;
   maxRetries: number;
-  settings: Record<string, unknown>;
+  settings: ProviderSettings;
 };
 
 export type ProviderUpdate = Partial<Omit<ProviderConfiguration, "providerType">>;
