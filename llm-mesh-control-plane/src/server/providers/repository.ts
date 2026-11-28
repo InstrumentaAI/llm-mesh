@@ -117,7 +117,7 @@ export async function insertProviderRecord(configuration: ProviderConfiguration)
         ${configuration.enabled},
         ${configuration.timeoutMs},
         ${configuration.maxRetries},
-        ${JSON.stringify(configuration.settings)}::jsonb
+        ${sql.json(configuration.settings)}
       )
       RETURNING
         id,
@@ -157,7 +157,7 @@ export async function updateProviderRecord(id: string, configuration: ProviderCo
         enabled = ${configuration.enabled},
         timeout_ms = ${configuration.timeoutMs},
         max_retries = ${configuration.maxRetries},
-        settings = ${JSON.stringify(configuration.settings)}::jsonb,
+        settings = ${sql.json(configuration.settings)},
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ${id}
       RETURNING

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { type Provider, SUPPORTED_PROVIDER_TYPES } from "@/provider-types";
 
@@ -59,13 +59,33 @@ export function ProviderForm({ provider, onClose, onSaved }: ProviderFormProps) 
   const [form, setForm] = useState<ProviderFormState>(() => formState(provider));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    };
+  }, []);
 
   function field<K extends keyof ProviderFormState>(name: K, value: ProviderFormState[K]) {
     setForm((current) => ({ ...current, [name]: value }));
   }
 
+  function finishClose() {
+    if (closing) return;
+
+    setClosing(true);
+    const delay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300;
+    closeTimer.current = setTimeout(onClose, delay);
+  }
+
   function close() {
-    if (!saving) onClose();
+    if (!saving) finishClose();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -86,7 +106,7 @@ export function ProviderForm({ provider, onClose, onSaved }: ProviderFormProps) 
         ...(provider ? {} : { providerType: form.providerType }),
       });
       await onSaved();
-      onClose();
+      finishClose();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Failed to save provider");
     } finally {
@@ -95,7 +115,11 @@ export function ProviderForm({ provider, onClose, onSaved }: ProviderFormProps) 
   }
 
   return (
-    <div className="dialog-backdrop" role="presentation" onMouseDown={close}>
+    <div
+      className={`dialog-backdrop${closing ? " closing" : ""}`}
+      role="presentation"
+      onMouseDown={close}
+    >
       <section
         className="provider-dialog"
         role="dialog"
@@ -151,7 +175,7 @@ export function ProviderForm({ provider, onClose, onSaved }: ProviderFormProps) 
               placeholder="OPENAI_API_KEY"
               spellCheck={false}
             />
-            <small>Only the variable name is stored. Secret values never enter PostgreSQL.</small>
+            <small>Only the name is required.</small>
           </label>
 
           <label className="form-field">
