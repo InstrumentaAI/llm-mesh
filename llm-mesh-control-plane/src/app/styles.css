@@ -369,8 +369,8 @@ button {
 
 .sort-order {
   color: var(--accent);
-  font-size: 9px;
-  letter-spacing: 0.02em;
+  font-size: 12px;
+  line-height: 1;
 }
 
 .resource-table tbody tr:last-child td {

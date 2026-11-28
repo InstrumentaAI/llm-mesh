@@ -66,7 +66,7 @@ export function ProviderTable({ providers, onEdit }: ProviderTableProps) {
           <span>{label}</span>
           {active ? (
             <span className="sort-order" aria-hidden="true">
-              {sort.direction === "ascending" ? "Asc" : "Desc"}
+              {sort.direction === "ascending" ? "↑" : "↓"}
             </span>
           ) : null}
         </button>
