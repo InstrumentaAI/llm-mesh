@@ -58,6 +58,17 @@ The primary model and its configured fallbacks are attempted sequentially. Model
 checked for every candidate. A streaming request can fall back when opening the upstream stream
 fails, but it cannot switch providers after response streaming has started.
 
+Clients supply fallbacks per request using the optional `model_fallbacks` field. The gateway tries
+the primary `model` first, followed by each fallback in the supplied order:
+
+```json
+{
+  "model": "generation-default",
+  "model_fallbacks": ["generation-secondary", "generation-tertiary"],
+  "messages": [{"role": "user", "content": "Hello"}]
+}
+```
+
 ## Runtime configuration
 
 PostgreSQL is the source of truth for clients, providers, models, client-model permissions,
