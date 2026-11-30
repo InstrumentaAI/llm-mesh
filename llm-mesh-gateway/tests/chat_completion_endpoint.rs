@@ -40,6 +40,7 @@ use uuid::Uuid;
 
 const TEST_API_KEY: &str = "llm_mesh_test_client_key";
 const PROVIDER_CONNECTION_ID: Uuid = Uuid::from_u128(10);
+const FALLBACK_PROVIDER_CONNECTION_ID: Uuid = Uuid::from_u128(11);
 const TEST_CLIENT_ID: Uuid = Uuid::from_u128(1);
 const GENERATION_MODEL_ID: Uuid = Uuid::from_u128(2);
 const EMBEDDING_MODEL_ID: Uuid = Uuid::from_u128(3);
@@ -446,7 +447,25 @@ fn test_app_state() -> (AppState, Arc<TestUsageMetrics>) {
 
 /// Builds the chat fixture over a caller-supplied provider snapshot.
 fn app_state_with(providers: ProviderSnapshot) -> (AppState, Arc<TestUsageMetrics>) {
-    build_app_state(providers, no_rate_limits(), default_permissions())
+    build_app_state(
+        providers,
+        no_rate_limits(),
+        default_permissions(),
+        PROVIDER_CONNECTION_ID,
+    )
+}
+
+/// Builds the endpoint fixture with the generation fallback on a chosen provider connection.
+fn app_state_with_fallback_provider(
+    providers: ProviderSnapshot,
+    fallback_provider_id: Uuid,
+) -> (AppState, Arc<TestUsageMetrics>) {
+    build_app_state(
+        providers,
+        no_rate_limits(),
+        default_permissions(),
+        fallback_provider_id,
+    )
 }
 
 /// Builds the endpoint fixture with caller-controlled model permissions.
@@ -454,7 +473,12 @@ fn app_state_with_permissions(
     providers: ProviderSnapshot,
     permissions: ModelPermissionSnapshot,
 ) -> (AppState, Arc<TestUsageMetrics>) {
-    build_app_state(providers, no_rate_limits(), permissions)
+    build_app_state(
+        providers,
+        no_rate_limits(),
+        permissions,
+        PROVIDER_CONNECTION_ID,
+    )
 }
 
 /// Builds the endpoint fixture with a caller-controlled rate-limit service.
@@ -462,13 +486,19 @@ fn app_state_with_rate_limits(
     providers: ProviderSnapshot,
     rate_limit_service: Arc<dyn RateLimitService>,
 ) -> (AppState, Arc<TestUsageMetrics>) {
-    build_app_state(providers, rate_limit_service, default_permissions())
+    build_app_state(
+        providers,
+        rate_limit_service,
+        default_permissions(),
+        PROVIDER_CONNECTION_ID,
+    )
 }
 
 fn build_app_state(
     providers: ProviderSnapshot,
     rate_limit_service: Arc<dyn RateLimitService>,
     permissions: ModelPermissionSnapshot,
+    fallback_provider_id: Uuid,
 ) -> (AppState, Arc<TestUsageMetrics>) {
     let metrics = Arc::new(TestUsageMetrics::default());
     let identities = ClientIdentitySnapshot::new([(
@@ -518,7 +548,7 @@ fn build_app_state(
             "gpt-4o".to_owned(),
             RouteTarget {
                 model_id: FALLBACK_MODEL_ID,
-                provider_id: PROVIDER_CONNECTION_ID,
+                provider_id: fallback_provider_id,
                 provider: ProviderId::OpenAi,
                 provider_model: "gpt-4o".to_owned(),
             },
@@ -1137,7 +1167,7 @@ async fn returns_buffered_model_response() {
 }
 
 #[tokio::test]
-async fn uses_the_next_response_model_after_a_provider_failure() {
+async fn uses_a_same_connection_response_fallback_with_previous_response_id() {
     let attempts = Arc::new(Mutex::new(Vec::new()));
     let provider = TestProvider {
         response_failures: HashMap::from([("gpt-4o-mini".to_owned(), "primary failed")]),
@@ -1152,6 +1182,7 @@ async fn uses_the_next_response_model_after_a_provider_failure() {
             json!({
                 "model": "generation-default",
                 "model_fallbacks": ["generation-fallback"],
+                "previous_response_id": "resp-previous",
                 "input": "hello"
             })
             .to_string(),
@@ -1170,6 +1201,55 @@ async fn uses_the_next_response_model_after_a_provider_failure() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["model"], "gpt-4o");
+}
+
+#[tokio::test]
+async fn skips_a_cross_connection_response_fallback_with_previous_response_id() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let primary = TestProvider {
+        response_failures: HashMap::from([("gpt-4o-mini".to_owned(), "primary failed")]),
+        response_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let fallback = TestProvider {
+        response_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let providers = ProviderSnapshot::from([
+        (
+            PROVIDER_CONNECTION_ID,
+            Arc::new(primary) as Arc<dyn Provider>,
+        ),
+        (
+            FALLBACK_PROVIDER_CONNECTION_ID,
+            Arc::new(fallback) as Arc<dyn Provider>,
+        ),
+    ]);
+    let (state, metrics) =
+        app_state_with_fallback_provider(providers, FALLBACK_PROVIDER_CONNECTION_ID);
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "previous_response_id": "resp-previous",
+                "input": "hello"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o-mini".to_owned()]);
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["message"], "primary failed");
 }
 
 #[tokio::test]
@@ -1282,6 +1362,59 @@ async fn opens_the_fallback_response_stream_when_the_primary_stream_cannot_open(
     assert!(!body.contains("\"model\":\"generation-default\""));
     assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
     assert_eq!(metrics.updates.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn skips_a_cross_connection_response_stream_fallback_with_previous_response_id() {
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let primary = TestProvider {
+        response_stream_open_failures: HashMap::from([(
+            "gpt-4o-mini".to_owned(),
+            "primary stream failed",
+        )]),
+        response_stream_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let fallback = TestProvider {
+        response_stream_attempts: Arc::clone(&attempts),
+        ..Default::default()
+    };
+    let providers = ProviderSnapshot::from([
+        (
+            PROVIDER_CONNECTION_ID,
+            Arc::new(primary) as Arc<dyn Provider>,
+        ),
+        (
+            FALLBACK_PROVIDER_CONNECTION_ID,
+            Arc::new(fallback) as Arc<dyn Provider>,
+        ),
+    ]);
+    let (state, metrics) =
+        app_state_with_fallback_provider(providers, FALLBACK_PROVIDER_CONNECTION_ID);
+    let request = Request::post("/v1/responses")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {TEST_API_KEY}"))
+        .body(Body::from(
+            json!({
+                "model": "generation-default",
+                "model_fallbacks": ["generation-fallback"],
+                "previous_response_id": "resp-previous",
+                "input": "hello",
+                "stream": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+
+    let response = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(*attempts.lock().unwrap(), vec!["gpt-4o-mini".to_owned()]);
+    assert_eq!(metrics.validations.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.updates.load(Ordering::SeqCst), 0);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["message"], "primary stream failed");
 }
 
 #[tokio::test]

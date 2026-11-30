@@ -49,11 +49,20 @@ async fn execute_with_fallback(
     routed: RoutedModel,
 ) -> Result<Response, ApiError> {
     let streaming = request.stream.unwrap_or(false);
+    let primary_provider_id = routed.provider_id;
+    let has_previous_response = request.previous_response_id.is_some();
     let mut limits_validated = false;
     let mut limit_context = None;
     let mut last_error = None;
 
     for target in routed.into_targets() {
+        // A previous response ID belongs to the provider connection that created it, so a
+        // different connection cannot safely continue that response chain. If an alias is
+        // repointed between turns, V1 cannot detect the original provider connection.
+        if has_previous_response && target.provider_id != primary_provider_id {
+            continue;
+        }
+
         if let Err(error) = state
             .policy_service()
             .authorize_model(client_id, target.model_id)
