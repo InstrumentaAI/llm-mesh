@@ -52,9 +52,8 @@ client.models()  # not yet available
 client.decision(...)  # not yet available
 ```
 
-Streaming (not yet available) will use the same client and request method with `stream=True`.
-It will return an iterator that keeps the HTTP connection open until the stream completes or
-the caller closes it:
+Streaming uses the same client and request method with `stream=True`. It returns an iterator
+that keeps the HTTP connection open until the stream completes or the caller closes it:
 
 ```python
 stream = client.chat_completion(
@@ -66,6 +65,21 @@ stream = client.chat_completion(
 for chunk in stream:
     print(chunk)
 ```
+
+Reading the stream to the end closes the connection. To stop early, use the stream in a `with`
+block, or call `stream.close()`:
+
+```python
+with client.chat_completion(model="gpt-4o", messages=messages, stream=True) as stream:
+    for chunk in stream:
+        if done_reading(chunk):
+            break
+```
+
+An error before streaming starts is raised by `chat_completion` itself, the same as for a buffered
+request. If the stream fails after it starts, iterating raises `StreamError`. That happens when the
+gateway sends an error event, or when the stream ends before the gateway finishes the response.
+Chunks received before the error are valid, but the completion is incomplete.
 
 The SDK remains a thin client. Authentication, routing, model fallbacks,
 permissions, quotas, and provider selection are enforced by the gateway.

@@ -98,15 +98,6 @@ def test_passes_other_parameters_through_unchanged():
     assert body["max_tokens"] == 50
 
 
-def test_rejects_streaming_until_it_is_supported():
-    client, transport = client_with(httpx.Response(200, json=COMPLETION))
-
-    with pytest.raises(NotImplementedError):
-        client.chat_completion(model="generation-default", messages=MESSAGES, stream=True)
-
-    assert transport.requests == []
-
-
 def test_close_leaves_a_caller_supplied_http_client_open():
     http_client = httpx.Client(transport=RecordingTransport(httpx.Response(200, json={})))
     client = LLMMesh(api_key="client-key", base_url="http://gateway:8080", http_client=http_client)

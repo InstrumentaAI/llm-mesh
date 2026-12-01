@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal, overload
 
 import httpx
 
 from llm_mesh.errors import LLMMeshError, error_from_response
+from llm_mesh.streaming import ChatCompletionStream
 
 # Completions can take minutes, more so when the gateway works through fallbacks. Connecting
 # should not.
@@ -49,23 +50,46 @@ class LLMMesh:
             else httpx.Client(timeout=timeout if timeout is not None else DEFAULT_TIMEOUT)
         )
 
+    @overload
     def chat_completion(
         self,
         model: str,
         messages: Sequence[dict[str, Any]],
         *,
         model_fallbacks: Sequence[str] | None = None,
+        stream: Literal[False] = False,
         **params: Any,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any]: ...
+
+    @overload
+    def chat_completion(
+        self,
+        model: str,
+        messages: Sequence[dict[str, Any]],
+        *,
+        model_fallbacks: Sequence[str] | None = None,
+        stream: Literal[True],
+        **params: Any,
+    ) -> ChatCompletionStream: ...
+
+    def chat_completion(
+        self,
+        model: str,
+        messages: Sequence[dict[str, Any]],
+        *,
+        model_fallbacks: Sequence[str] | None = None,
+        stream: bool = False,
+        **params: Any,
+    ) -> dict[str, Any] | ChatCompletionStream:
         """Create a chat completion through the gateway.
 
         ``model`` and each name in ``model_fallbacks`` may be an alias or a raw model name. The
         gateway tries them in order. Any other keyword argument is sent unchanged in the request
         body.
-        """
-        if params.get("stream"):
-            raise NotImplementedError("streaming chat completions are not supported yet")
 
+        With ``stream=True`` this returns a :class:`ChatCompletionStream` of chunks. An error the
+        gateway returns before streaming starts is raised here, as for a buffered request.
+        """
         if isinstance(model_fallbacks, str):
             raise TypeError("model_fallbacks must be a list of model names, not a string")
 
@@ -73,7 +97,11 @@ class LLMMesh:
         if model_fallbacks:
             body["model_fallbacks"] = list(model_fallbacks)
 
-        return self._post("/v1/chat/completions", body)
+        if stream:
+            body["stream"] = True
+            return ChatCompletionStream(self._send("/v1/chat/completions", body, stream=True))
+
+        return _json(self._send("/v1/chat/completions", body))
 
     def close(self) -> None:
         """Close the HTTP client, unless it was supplied by the caller."""
@@ -91,17 +119,31 @@ class LLMMesh:
     ) -> None:
         self.close()
 
-    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        response = self._http_client.post(
+    def _send(self, path: str, body: dict[str, Any], *, stream: bool = False) -> httpx.Response:
+        """POST ``body`` to the gateway and return the response, raising on an error status.
+
+        With ``stream=True`` the body is left unread and the caller must close the response.
+        """
+        request = self._http_client.build_request(
+            "POST",
             f"{self._base_url}{path}",
             json=body,
             headers={"Authorization": f"Bearer {self._api_key}"},
         )
+        response = self._http_client.send(request, stream=stream)
         if not response.is_success:
+            try:
+                response.read()
+            finally:
+                response.close()
             raise error_from_response(response)
-        try:
-            return response.json()
-        except ValueError:
-            raise LLMMeshError(
-                "gateway response is not JSON", status_code=response.status_code
-            ) from None
+        return response
+
+
+def _json(response: httpx.Response) -> dict[str, Any]:
+    try:
+        return response.json()
+    except ValueError:
+        raise LLMMeshError(
+            "gateway response is not JSON", status_code=response.status_code
+        ) from None
