@@ -84,6 +84,7 @@ docs/_build/
 **/node_modules/
 **/.next/
 **/out/
+**/next-env.d.ts
 .pnpm-store/
 *.tsbuildinfo
 
