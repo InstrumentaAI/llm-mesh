@@ -121,3 +121,71 @@ def test_leaving_the_with_block_early_closes_the_response():
         next(iter(stream))
 
     assert stream.response.is_closed
+
+
+class DropsAfter(httpx.SyncByteStream):
+    """A response body that sends some bytes and then loses the connection."""
+
+    def __init__(self, sent: bytes):
+        self.sent = sent
+
+    def __iter__(self):
+        yield self.sent
+        raise httpx.RemoteProtocolError("peer closed connection without sending complete message")
+
+
+def test_usage_error_event_is_logged_and_the_stream_completes(caplog):
+    # The gateway sends usage_error after the content when it cannot record token usage. The
+    # answer is complete, so the caller must not be told it failed.
+    usage_error = {"error": {"message": "usage store down", "type": "usage_error", "code": None}}
+    stream, _ = stream_from(sse(data(CHUNK_1), data(usage_error), data("[DONE]")))
+
+    with caplog.at_level("WARNING", logger="llm_mesh"):
+        assert list(stream) == [CHUNK_1]
+
+    assert "usage store down" in caplog.text
+
+
+def test_dropped_connection_raises_stream_error_after_earlier_chunks():
+    client = LLMMesh(
+        api_key="client-key",
+        base_url="http://gateway:8080",
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(200, stream=DropsAfter(sse(data(CHUNK_1))))
+            )
+        ),
+    )
+    stream = client.chat_completion(model="generation-default", messages=MESSAGES, stream=True)
+
+    received = []
+    with pytest.raises(StreamError):
+        for chunk in stream:
+            received.append(chunk)
+
+    assert received == [CHUNK_1]
+
+
+def test_malformed_event_raises_stream_error():
+    stream, _ = stream_from(sse("data: {not json"))
+
+    with pytest.raises(StreamError):
+        list(stream)
+
+
+def test_error_event_that_is_not_an_object_raises_stream_error():
+    stream, _ = stream_from(sse(data({"error": "overloaded"})))
+
+    with pytest.raises(StreamError) as caught:
+        list(stream)
+
+    assert "overloaded" in caught.value.message
+
+
+def test_a_closed_stream_yields_nothing_more():
+    stream, _ = stream_from(sse(data(CHUNK_1), data(CHUNK_2), data("[DONE]")))
+
+    with stream:
+        next(iter(stream))
+
+    assert list(stream) == []

@@ -72,6 +72,17 @@ class LLMMesh:
         **params: Any,
     ) -> ChatCompletionStream: ...
 
+    @overload
+    def chat_completion(
+        self,
+        model: str,
+        messages: Sequence[dict[str, Any]],
+        *,
+        model_fallbacks: Sequence[str] | None = None,
+        stream: bool,
+        **params: Any,
+    ) -> dict[str, Any] | ChatCompletionStream: ...
+
     def chat_completion(
         self,
         model: str,
@@ -85,7 +96,7 @@ class LLMMesh:
 
         ``model`` and each name in ``model_fallbacks`` may be an alias or a raw model name. The
         gateway tries them in order. Any other keyword argument is sent unchanged in the request
-        body.
+        body. ``stream`` is sent only when true, since the gateway does not stream by default.
 
         With ``stream=True`` this returns a :class:`ChatCompletionStream` of chunks. An error the
         gateway returns before streaming starts is raised here, as for a buffered request.
