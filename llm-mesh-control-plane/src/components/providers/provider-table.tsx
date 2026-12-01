@@ -100,7 +100,7 @@ export function ProviderTable({ providers, onEdit }: ProviderTableProps) {
               </td>
               <td>
                 <span className={`status-pill ${provider.enabled ? "enabled" : "disabled"}`}>
-                  {provider.enabled ? "Enabled" : "Disabled"}
+                  {provider.enabled ? "Activated" : "Deactivated"}
                 </span>
               </td>
               <td className="timestamp-cell">

@@ -236,8 +236,8 @@ export function ProviderForm({ provider, onClose, onSaved }: ProviderFormProps) 
               onChange={(event) => field("enabled", event.target.checked)}
             />
             <span>
-              <strong>Enabled</strong>
-              <small>Disabled providers are not loaded by the gateway.</small>
+              <strong>Activate</strong>
+              <small>Deactivated providers are not loaded by the gateway.</small>
             </span>
           </label>
 
