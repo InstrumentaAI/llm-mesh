@@ -46,10 +46,10 @@ The SDK provides direct methods for each llm-mesh API:
 
 ```python
 client.chat_completion(...)
-client.response(...)   # not yet available
+client.response(...)  # not yet available
 client.embedding(...)  # not yet available
-client.models()        # not yet available
-client.decision(...)   # not yet available
+client.models()  # not yet available
+client.decision(...)  # not yet available
 ```
 
 Streaming (not yet available) will use the same client and request method with `stream=True`.
