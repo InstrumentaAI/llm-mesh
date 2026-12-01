@@ -8,7 +8,11 @@ from typing import Any
 
 import httpx
 
-from llm_mesh.errors import error_from_response
+from llm_mesh.errors import LLMMeshError, error_from_response
+
+# Completions can take minutes, more so when the gateway works through fallbacks. Connecting
+# should not.
+DEFAULT_TIMEOUT = httpx.Timeout(600, connect=5)
 
 
 class LLMMesh:
@@ -17,8 +21,12 @@ class LLMMesh:
     The client is thin: it builds requests and returns the gateway's responses. Routing,
     fallbacks, permissions, quotas, and rate limits are all decided by the gateway.
 
-    Pass ``http_client`` to control connection pooling, timeouts, or proxies. A client passed in
-    this way is left open by :meth:`close`; its owner closes it.
+    ``base_url`` is the gateway's address without ``/v1``, for example
+    ``http://localhost:8080``. ``timeout`` is in seconds, or an ``httpx.Timeout``; the default
+    allows 10 minutes for a response and 5 seconds to connect.
+
+    Pass ``http_client`` instead to control connection pooling, timeouts, or proxies yourself. A
+    client passed in this way keeps its own timeout, and :meth:`close` leaves it open.
     """
 
     def __init__(
@@ -26,12 +34,20 @@ class LLMMesh:
         api_key: str,
         base_url: str,
         *,
+        timeout: float | httpx.Timeout | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
+        if http_client is not None and timeout is not None:
+            raise ValueError("set the timeout on http_client instead of passing timeout")
+
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._owns_http_client = http_client is None
-        self._http_client = http_client if http_client is not None else httpx.Client()
+        self._http_client = (
+            http_client
+            if http_client is not None
+            else httpx.Client(timeout=timeout if timeout is not None else DEFAULT_TIMEOUT)
+        )
 
     def chat_completion(
         self,
@@ -49,6 +65,9 @@ class LLMMesh:
         """
         if params.get("stream"):
             raise NotImplementedError("streaming chat completions are not supported yet")
+
+        if isinstance(model_fallbacks, str):
+            raise TypeError("model_fallbacks must be a list of model names, not a string")
 
         body: dict[str, Any] = {"model": model, "messages": list(messages), **params}
         if model_fallbacks:
@@ -78,6 +97,11 @@ class LLMMesh:
             json=body,
             headers={"Authorization": f"Bearer {self._api_key}"},
         )
-        if response.is_error:
+        if not response.is_success:
             raise error_from_response(response)
-        return response.json()
+        try:
+            return response.json()
+        except ValueError:
+            raise LLMMeshError(
+                "gateway response is not JSON", status_code=response.status_code
+            ) from None

@@ -36,20 +36,24 @@ response = client.chat_completion(
 )
 ```
 
+`base_url` is the gateway's address without `/v1`; the SDK adds the endpoint paths. Requests
+time out after 10 minutes by default. Pass `timeout` in seconds to change that, or pass your own
+`httpx.Client` as `http_client` to control timeouts, proxies, and connection pooling yourself.
+
 ## API
 
 The SDK provides direct methods for each llm-mesh API:
 
 ```python
 client.chat_completion(...)
-client.response(...)
-client.embedding(...)
-client.models()
-client.decision(...)
+client.response(...)   # not yet available
+client.embedding(...)  # not yet available
+client.models()        # not yet available
+client.decision(...)   # not yet available
 ```
 
-Streaming uses the same client and request method with `stream=True`. It returns
-an iterator that keeps the HTTP connection open until the stream completes or
+Streaming (not yet available) will use the same client and request method with `stream=True`.
+It will return an iterator that keeps the HTTP connection open until the stream completes or
 the caller closes it:
 
 ```python
@@ -94,6 +98,10 @@ except QuotaExceeded:
 ```
 
 The SDK does not retry. Whether and when to retry is up to the caller.
+
+A response that is not a success, including a redirect, raises `LLMMeshError`, as does a
+successful response whose body is not JSON. Failures to reach the gateway at all, such as a
+refused connection or a timeout, are raised as `httpx` exceptions (`httpx.HTTPError`).
 
 ## Features
 

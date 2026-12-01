@@ -121,3 +121,37 @@ def test_context_manager_closes_the_client_it_created():
         http_client = client._http_client
 
     assert http_client.is_closed
+
+
+def test_default_timeout_allows_long_completions():
+    with LLMMesh(api_key="client-key", base_url="http://gateway:8080") as client:
+        timeout = client._http_client.timeout
+
+    assert (timeout.connect, timeout.read) == (5, 600)
+
+
+def test_timeout_argument_sets_the_request_timeout():
+    with LLMMesh(api_key="client-key", base_url="http://gateway:8080", timeout=30) as client:
+        assert client._http_client.timeout.read == 30
+
+
+def test_timeout_and_http_client_together_are_rejected():
+    # A supplied client keeps its own timeout, so a timeout argument would be silently ignored.
+    with pytest.raises(ValueError):
+        LLMMesh(
+            api_key="client-key",
+            base_url="http://gateway:8080",
+            http_client=httpx.Client(),
+            timeout=30,
+        )
+
+
+def test_a_plain_string_for_model_fallbacks_is_rejected():
+    client, transport = client_with(httpx.Response(200, json=COMPLETION))
+
+    with pytest.raises(TypeError):
+        client.chat_completion(
+            model="generation-default", messages=MESSAGES, model_fallbacks="gpt-4o"
+        )
+
+    assert transport.requests == []

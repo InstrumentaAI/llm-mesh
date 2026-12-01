@@ -1,3 +1,5 @@
+import pickle
+
 import httpx
 import pytest
 
@@ -100,3 +102,52 @@ def test_non_json_error_body_still_raises_a_gateway_error():
     assert caught.value.status_code == 502
     assert caught.value.code is None
     assert "502" in str(caught.value)
+
+
+def test_redirect_is_raised_as_a_gateway_error():
+    response = httpx.Response(302, headers={"Location": "https://gateway:8443/v1/chat/completions"})
+
+    with pytest.raises(LLMMeshError) as caught:
+        call_with(response)
+
+    assert caught.value.status_code == 302
+
+
+def test_successful_status_with_a_non_json_body_raises_a_gateway_error():
+    response = httpx.Response(200, text="<html>Proxy login</html>")
+
+    with pytest.raises(LLMMeshError) as caught:
+        call_with(response)
+
+    assert caught.value.status_code == 200
+
+
+def test_error_with_an_empty_message_and_no_reason_phrase_still_has_a_message():
+    # HTTP/2 responses carry no reason phrase.
+    response = httpx.Response(
+        502,
+        json=gateway_error("provider_error", None, ""),
+        extensions={"reason_phrase": b""},
+    )
+
+    with pytest.raises(LLMMeshError) as caught:
+        call_with(response)
+
+    assert caught.value.message
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        LLMMeshError("denied", status_code=403, type="permission_error", code="x", param="model"),
+        RateLimited("limited", retry_after=7, status_code=429, code="rate_limit_exceeded"),
+        QuotaExceeded("quota", status_code=429, code="quota_exceeded"),
+    ],
+)
+def test_errors_survive_pickling(error):
+    # Errors raised in a worker process are pickled to reach the parent process.
+    restored = pickle.loads(pickle.dumps(error))
+
+    assert type(restored) is type(error)
+    assert vars(restored) == vars(error)
+    assert str(restored) == str(error)

@@ -31,6 +31,18 @@ class LLMMeshError(Exception):
         self.code = code
         self.param = param
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Exceptions are pickled from ``args``, which would drop the keyword-only fields.
+        return (_restore, (type(self), self.message, self._fields()))
+
+    def _fields(self) -> dict[str, Any]:
+        return {
+            "status_code": self.status_code,
+            "type": self.type,
+            "code": self.code,
+            "param": self.param,
+        }
+
 
 class RateLimited(LLMMeshError):
     """The client's request rate limit was reached.
@@ -43,6 +55,9 @@ class RateLimited(LLMMeshError):
     def __init__(self, message: str, *, retry_after: int | None, **fields: Any) -> None:
         super().__init__(message, **fields)
         self.retry_after = retry_after
+
+    def _fields(self) -> dict[str, Any]:
+        return {**super()._fields(), "retry_after": self.retry_after}
 
 
 class QuotaExceeded(LLMMeshError):
@@ -59,17 +74,24 @@ def error_from_response(response: httpx.Response) -> LLMMeshError:
             "code": detail.get("code"),
             "param": detail.get("param"),
         }
-        message = detail.get("message") or response.reason_phrase
+        message = detail.get("message") or _fallback_message(response)
     except (ValueError, KeyError, TypeError, AttributeError):
-        return LLMMeshError(
-            response.reason_phrase or "gateway request failed", status_code=response.status_code
-        )
+        return LLMMeshError(_fallback_message(response), status_code=response.status_code)
 
     if fields["code"] == "rate_limit_exceeded":
         return RateLimited(message, retry_after=_retry_after(response), **fields)
     if fields["code"] == "quota_exceeded":
         return QuotaExceeded(message, **fields)
     return LLMMeshError(message, **fields)
+
+
+def _fallback_message(response: httpx.Response) -> str:
+    # HTTP/2 responses have no reason phrase.
+    return response.reason_phrase or "gateway request failed"
+
+
+def _restore(cls: type[LLMMeshError], message: str, fields: dict[str, Any]) -> LLMMeshError:
+    return cls(message, **fields)
 
 
 def _retry_after(response: httpx.Response) -> int | None:
