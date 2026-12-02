@@ -5,7 +5,10 @@ use axum::{
     routing::post,
 };
 
-use crate::{app_state::AppState, services::AuthenticatedClient};
+use crate::{
+    app_state::AppState,
+    services::{AuthenticatedClient, RoutedModel},
+};
 
 use super::models::{ApiError, DecisionRequest};
 
@@ -22,38 +25,69 @@ async fn create(
 ) -> Result<Response, ApiError> {
     let Json(mut request) = payload.map_err(|error| ApiError::InvalidJson(error.to_string()))?;
     request.validate().map_err(ApiError::InvalidRequest)?;
-    let requested_model = request.model.clone();
 
     let routed = state
         .policy_service()
         .route_model(&request.model, &request.model_fallbacks)
         .await?;
-    // TODO(v2): Validate that the resolved model supports Decisions. V1 routes by model name
-    // without enforcing endpoint-specific model capabilities.
-    request.model = routed.provider_model;
+    execute_with_fallback(state, client.id, &mut request, routed).await
+}
 
-    let provider = state
-        .provider(routed.provider_id)
-        .ok_or(ApiError::ProviderNotConfigured(routed.provider))?;
+/// Tries the primary Decisions target and each fallback in order.
+async fn execute_with_fallback(
+    state: AppState,
+    client_id: uuid::Uuid,
+    request: &mut DecisionRequest,
+    routed: RoutedModel,
+) -> Result<Response, ApiError> {
+    let mut limits_validated = false;
+    let mut limit_context = None;
+    let mut last_error = None;
 
-    // Check the token budget before the request rate limit. The rate check adds this
-    // request to the client's request count; the budget check only reads token usage.
-    // Running budget first means a request the budget rejects never uses up a
-    // rate-limit slot (rate-limiting RFC §2.2).
-    let limit_context = state
-        .usage_limit_service()
-        .validate_limits(client.id)
-        .await?;
-    state.rate_limit_service().check(client.id).await?;
-    let mut response = provider.decision(&request).await?;
-    response.model = requested_model;
+    for target in routed.into_targets() {
+        if let Err(error) = state
+            .policy_service()
+            .authorize_model(client_id, target.model_id)
+        {
+            last_error = Some(ApiError::Policy(error));
+            continue;
+        }
 
-    if let Some(limit_context) = limit_context {
-        state
-            .usage_limit_service()
-            .update_usage(&limit_context, response.total_tokens())
-            .await?;
+        let Some(provider) = state.provider(target.provider_id) else {
+            last_error = Some(ApiError::ProviderNotConfigured(target.provider));
+            continue;
+        };
+
+        if !limits_validated {
+            // Budget validation only reads, while the rate-limit check counts this client request.
+            limit_context = state
+                .usage_limit_service()
+                .validate_limits(client_id)
+                .await?;
+            state.rate_limit_service().check(client_id).await?;
+            limits_validated = true;
+        }
+
+        // TODO(v2): Validate that the resolved model supports Decisions. V1 routes by model name
+        // without enforcing endpoint-specific model capabilities.
+        request.model = target.provider_model;
+
+        match provider.decision(request).await {
+            Ok(response) => {
+                if let Some(limit_context) = limit_context.as_ref() {
+                    state
+                        .usage_limit_service()
+                        .update_usage(limit_context, response.total_tokens())
+                        .await?;
+                }
+
+                return Ok(Json(response).into_response());
+            }
+            Err(error) => last_error = Some(ApiError::Provider(error)),
+        }
     }
 
-    Ok(Json(response).into_response())
+    Err(last_error.unwrap_or_else(|| {
+        ApiError::InvalidRequest("request did not resolve to a model target".to_owned())
+    }))
 }
