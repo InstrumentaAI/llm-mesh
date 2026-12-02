@@ -56,7 +56,7 @@ class LLMMesh:
         model: str,
         messages: Sequence[dict[str, Any]],
         *,
-        model_fallbacks: Sequence[str] | None = None,
+        model_fallbacks: list[str] | None = None,
         stream: Literal[False] = False,
         **params: Any,
     ) -> dict[str, Any]: ...
@@ -67,7 +67,7 @@ class LLMMesh:
         model: str,
         messages: Sequence[dict[str, Any]],
         *,
-        model_fallbacks: Sequence[str] | None = None,
+        model_fallbacks: list[str] | None = None,
         stream: Literal[True],
         **params: Any,
     ) -> ChatCompletionStream: ...
@@ -78,7 +78,7 @@ class LLMMesh:
         model: str,
         messages: Sequence[dict[str, Any]],
         *,
-        model_fallbacks: Sequence[str] | None = None,
+        model_fallbacks: list[str] | None = None,
         stream: bool,
         **params: Any,
     ) -> dict[str, Any] | ChatCompletionStream: ...
@@ -88,7 +88,7 @@ class LLMMesh:
         model: str,
         messages: Sequence[dict[str, Any]],
         *,
-        model_fallbacks: Sequence[str] | None = None,
+        model_fallbacks: list[str] | None = None,
         stream: bool = False,
         **params: Any,
     ) -> dict[str, Any] | ChatCompletionStream:
@@ -101,8 +101,8 @@ class LLMMesh:
         With ``stream=True`` this returns a :class:`ChatCompletionStream` of chunks. An error the
         gateway returns before streaming starts is raised here, as for a buffered request.
         """
-        if isinstance(model_fallbacks, str):
-            raise TypeError("model_fallbacks must be a list of model names, not a string")
+        if model_fallbacks is not None and not isinstance(model_fallbacks, list):
+            raise TypeError("model_fallbacks must be a list of model names")
 
         body: dict[str, Any] = {"model": model, "messages": list(messages), **params}
         if model_fallbacks:

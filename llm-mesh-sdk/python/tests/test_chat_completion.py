@@ -137,12 +137,13 @@ def test_timeout_and_http_client_together_are_rejected():
         )
 
 
-def test_a_plain_string_for_model_fallbacks_is_rejected():
+@pytest.mark.parametrize("model_fallbacks", ["gpt-4o", ("gpt-4o",), {"model": "gpt-4o"}])
+def test_a_non_list_for_model_fallbacks_is_rejected(model_fallbacks):
     client, transport = client_with(httpx.Response(200, json=COMPLETION))
 
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="model_fallbacks must be a list of model names"):
         client.chat_completion(
-            model="generation-default", messages=MESSAGES, model_fallbacks="gpt-4o"
+            model="generation-default", messages=MESSAGES, model_fallbacks=model_fallbacks
         )
 
     assert transport.requests == []
