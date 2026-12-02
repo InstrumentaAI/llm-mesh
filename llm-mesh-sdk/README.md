@@ -11,7 +11,7 @@ Provides client libraries in multiple languages with support for streaming respo
 ```
 llm-mesh-sdk/
 ├── python/             # Python SDK
-│   ├── src/llm_mesh_sdk/  # Source code
+│   ├── src/llm_mesh/      # Source code
 │   ├── examples/       # Usage examples
 │   ├── tests/          # Unit tests
 │   └── pyproject.toml  # Dependencies and project metadata
