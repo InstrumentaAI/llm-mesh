@@ -64,6 +64,14 @@ class QuotaExceeded(LLMMeshError):
     """The client's token budget is used up. Retrying will not succeed until it resets."""
 
 
+class StreamError(LLMMeshError):
+    """A streamed response failed after it started.
+
+    The gateway had already answered with a successful status, so ``status_code`` is that status.
+    Chunks yielded before the failure were delivered, but the response is incomplete.
+    """
+
+
 def error_from_response(response: httpx.Response) -> LLMMeshError:
     """Build the exception that matches a gateway error response."""
     try:
