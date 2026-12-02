@@ -16,6 +16,7 @@ This directory contains Request for Comments (RFC) documents for architectural d
 n
 | 2026-09-04 | [Provider Integration](./2026-09-04-provider-integration.md) | Draft | Common provider interface, internal types, OpenAI and Anthropic adapters, streaming, errors |
 | 2026-10-29 | [Rate Limiting](./2026-10-29-rate-limiting.md) | Draft | Request-count limits with co-located Redis counters and local fallback |
+| 2026-11-22 | [Gateway Observability](./2026-11-22-gateway-observability.md) | Draft | Vendor-neutral metrics, Prometheus/OpenMetrics export, and phased telemetry delivery |
 ## RFC Process
 
 1. **Draft** - Proposal is open for discussion
