@@ -42,7 +42,7 @@ const LIST_CLIENTS_QUERY: &str = r#"
 const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     SELECT
         m.id AS model_id,
-        p.name AS provider_name,
+        m.catalog_name,
         m.name AS model_name,
         p.id AS provider_id,
         p.provider_type,
@@ -50,7 +50,7 @@ const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     FROM models AS m
     JOIN providers AS p ON p.id = m.provider_id
     WHERE m.enabled AND p.enabled
-    ORDER BY p.name, m.name
+    ORDER BY m.catalog_name
 "#;
 
 const LOAD_BUDGET_POLICIES_QUERY: &str = r#"
@@ -237,10 +237,10 @@ impl ConfigurationStore for PostgresConfigurationStore {
         Ok(rows
             .into_iter()
             .map(
-                |(model_id, provider_name, model_name, provider_id, provider_type, created_at)| {
+                |(model_id, catalog_name, model_name, provider_id, provider_type, created_at)| {
                     StoredModelCatalogRecord {
                         model_id,
-                        provider_name,
+                        catalog_name,
                         model_name,
                         provider_id,
                         provider_type,

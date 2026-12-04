@@ -57,7 +57,7 @@ async fn store_backed_source_maps_catalog_records() {
     let source = StoreBackedModelCatalogSource::new(Arc::new(StaticConfigurationStore(vec![
         StoredModelCatalogRecord {
             model_id,
-            provider_name: "local-openai".to_owned(),
+            catalog_name: "local-openai/gpt-4o".to_owned(),
             model_name: "gpt-4o".to_owned(),
             provider_id: Uuid::from_u128(1),
             provider_type: "openai".to_owned(),

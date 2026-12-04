@@ -20,6 +20,11 @@ for variable in OPENAI_MODEL LLM_MESH_CLIENT_API_KEY; do
   fi
 done
 
+if [[ "$OPENAI_MODEL" == */* ]]; then
+  echo "OPENAI_MODEL cannot contain '/'" >&2
+  exit 1
+fi
+
 client_key_hash="$(printf '%s' "$LLM_MESH_CLIENT_API_KEY" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
 
 docker compose --file "$compose_file" exec --no-TTY \
@@ -64,11 +69,12 @@ ON CONFLICT (id) DO UPDATE SET
     updated_at = CURRENT_TIMESTAMP;
 
 INSERT INTO models (
-    id, provider_id, name, display_name, model_type, enabled,
+    id, provider_id, catalog_name, name, display_name, model_type, enabled,
     supports_streaming, supports_tools, supports_vision, currency
 ) VALUES (
     '00000000-0000-0000-0000-000000000003',
     '00000000-0000-0000-0000-000000000002',
+    'local-openai/' || :'openai_model',
     :'openai_model',
     :'openai_model',
     'chat',
@@ -79,6 +85,7 @@ INSERT INTO models (
     'USD'
 )
 ON CONFLICT (id) DO UPDATE SET
+    catalog_name = EXCLUDED.catalog_name,
     name = EXCLUDED.name,
     display_name = EXCLUDED.display_name,
     enabled = EXCLUDED.enabled,

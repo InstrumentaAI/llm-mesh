@@ -40,16 +40,13 @@ impl ModelCatalogSource for StoreBackedModelCatalogSource {
             .load_model_catalog()
             .await?
             .into_iter()
-            .map(|record| {
-                let catalog_name = format!("{}/{}", record.provider_name, record.model_name);
-                RawModelCatalogRecord {
-                    model_id: record.model_id,
-                    catalog_name,
-                    provider_id: record.provider_id,
-                    provider: record.provider_type,
-                    provider_model: record.model_name,
-                    created_at: record.created_at,
-                }
+            .map(|record| RawModelCatalogRecord {
+                model_id: record.model_id,
+                catalog_name: record.catalog_name,
+                provider_id: record.provider_id,
+                provider: record.provider_type,
+                provider_model: record.model_name,
+                created_at: record.created_at,
             })
             .collect();
 
