@@ -42,6 +42,7 @@ const LIST_CLIENTS_QUERY: &str = r#"
 const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     SELECT
         m.id AS model_id,
+        p.name AS provider_name,
         m.name AS model_name,
         p.id AS provider_id,
         p.provider_type,
@@ -49,7 +50,7 @@ const LOAD_MODEL_CATALOG_QUERY: &str = r#"
     FROM models AS m
     JOIN providers AS p ON p.id = m.provider_id
     WHERE m.enabled AND p.enabled
-    ORDER BY m.name
+    ORDER BY p.name, m.name
 "#;
 
 const LOAD_BUDGET_POLICIES_QUERY: &str = r#"
@@ -226,7 +227,7 @@ impl ConfigurationStore for PostgresConfigurationStore {
     async fn load_model_catalog(
         &self,
     ) -> Result<Vec<StoredModelCatalogRecord>, ConfigurationStoreError> {
-        let rows = sqlx::query_as::<_, (Uuid, String, Uuid, String, OffsetDateTime)>(
+        let rows = sqlx::query_as::<_, (Uuid, String, String, Uuid, String, OffsetDateTime)>(
             LOAD_MODEL_CATALOG_QUERY,
         )
         .fetch_all(&self.pool)
@@ -236,9 +237,10 @@ impl ConfigurationStore for PostgresConfigurationStore {
         Ok(rows
             .into_iter()
             .map(
-                |(model_id, model_name, provider_id, provider_type, created_at)| {
+                |(model_id, provider_name, model_name, provider_id, provider_type, created_at)| {
                     StoredModelCatalogRecord {
                         model_id,
+                        provider_name,
                         model_name,
                         provider_id,
                         provider_type,

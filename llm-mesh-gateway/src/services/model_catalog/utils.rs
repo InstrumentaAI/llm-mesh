@@ -23,38 +23,40 @@ pub trait ModelCatalogSnapshotPublisher: Send + Sync {
 }
 
 impl ModelCatalogSnapshot {
-    /// Creates a snapshot from model-name-to-target entries.
+    /// Creates a snapshot from catalog-name-to-target entries.
     pub fn new(models: impl IntoIterator<Item = (String, RouteTarget, i64)>) -> Self {
-        let mut models_by_name = std::collections::HashMap::new();
-        let mut model_names_by_id = std::collections::HashMap::new();
+        let mut models_by_catalog_name = std::collections::HashMap::new();
+        let mut catalog_names_by_id = std::collections::HashMap::new();
 
-        for (name, target, created_at) in models {
-            model_names_by_id.insert(target.model_id, name.clone());
-            models_by_name.insert(name, ModelCatalogEntry { target, created_at });
+        for (catalog_name, target, created_at) in models {
+            catalog_names_by_id.insert(target.model_id, catalog_name.clone());
+            models_by_catalog_name.insert(catalog_name, ModelCatalogEntry { target, created_at });
         }
 
         Self {
-            models_by_name,
-            model_names_by_id,
+            models_by_catalog_name,
+            catalog_names_by_id,
         }
     }
 
-    /// Returns the target a known raw model name resolves to, if any.
-    pub fn target_for_model(&self, name: &str) -> Option<&RouteTarget> {
-        self.models_by_name.get(name).map(|model| &model.target)
+    /// Returns the target a known catalog name resolves to, if any.
+    pub fn target_for_catalog_name(&self, catalog_name: &str) -> Option<&RouteTarget> {
+        self.models_by_catalog_name
+            .get(catalog_name)
+            .map(|model| &model.target)
     }
 
     /// Returns the canonical target for a model UUID referenced by an alias.
     pub fn target_for_model_id(&self, model_id: Uuid) -> Option<&RouteTarget> {
-        let name = self.model_names_by_id.get(&model_id)?;
-        self.target_for_model(name)
+        let catalog_name = self.catalog_names_by_id.get(&model_id)?;
+        self.target_for_catalog_name(catalog_name)
     }
 
     /// Iterates over every model and its retained metadata.
     pub fn models(&self) -> impl Iterator<Item = (&str, &ModelCatalogEntry)> {
-        self.models_by_name
+        self.models_by_catalog_name
             .iter()
-            .map(|(name, model)| (name.as_str(), model))
+            .map(|(catalog_name, model)| (catalog_name.as_str(), model))
     }
 }
 
@@ -106,17 +108,17 @@ impl ModelCatalogSnapshotPublisher for InMemoryModelCatalogProvider {
 pub fn build_model_catalog_snapshot(
     raw: RawModelCatalogSnapshot,
 ) -> Result<ModelCatalogSnapshot, ModelCatalogSnapshotError> {
-    let mut model_names = HashSet::with_capacity(raw.models.len());
+    let mut catalog_names = HashSet::with_capacity(raw.models.len());
     let mut model_ids = HashSet::with_capacity(raw.models.len());
     let mut models = Vec::with_capacity(raw.models.len());
 
     for record in raw.models {
-        let model = record.model.trim().to_owned();
-        if model.is_empty() {
-            return Err(ModelCatalogSnapshotError::EmptyModelName);
+        let catalog_name = record.catalog_name.trim().to_owned();
+        if catalog_name.is_empty() {
+            return Err(ModelCatalogSnapshotError::EmptyCatalogName);
         }
-        if !model_names.insert(model.clone()) {
-            return Err(ModelCatalogSnapshotError::DuplicateModel { model });
+        if !catalog_names.insert(catalog_name.clone()) {
+            return Err(ModelCatalogSnapshotError::DuplicateCatalogName { catalog_name });
         }
         if !model_ids.insert(record.model_id) {
             return Err(ModelCatalogSnapshotError::DuplicateModelId {
@@ -126,18 +128,18 @@ pub fn build_model_catalog_snapshot(
 
         let provider_model = record.provider_model.trim().to_owned();
         if provider_model.is_empty() {
-            return Err(ModelCatalogSnapshotError::EmptyProviderModel { model });
+            return Err(ModelCatalogSnapshotError::EmptyProviderModel { catalog_name });
         }
 
         let Ok(provider) = ProviderId::try_from(record.provider.as_str()) else {
             return Err(ModelCatalogSnapshotError::UnsupportedProvider {
-                model,
+                catalog_name,
                 provider: record.provider,
             });
         };
 
         models.push((
-            model,
+            catalog_name,
             RouteTarget {
                 model_id: record.model_id,
                 provider_id: record.provider_id,

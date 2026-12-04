@@ -54,6 +54,15 @@ function requiredString(value: unknown, field: string) {
   return value.trim();
 }
 
+function providerName(value: unknown) {
+  const name = requiredString(value, "name");
+  if (name.includes("/")) {
+    throw new ProviderValidationError("name cannot contain '/'");
+  }
+
+  return name;
+}
+
 function nullableString(value: unknown, field: string) {
   if (value === undefined || value === null || value === "") {
     return null;
@@ -169,7 +178,7 @@ export function parseProviderCreate(value: unknown): ProviderConfiguration {
   }
 
   return {
-    name: requiredString(input.name, "name"),
+    name: providerName(input.name),
     providerType,
     baseUrl: baseUrl(input.baseUrl),
     credentialReference: credentialReference(input.credentialReference),
@@ -189,7 +198,7 @@ export function parseProviderUpdate(value: unknown): ProviderUpdate {
   rejectUnknownFields(input, UPDATE_FIELDS);
 
   const update: ProviderUpdate = {};
-  if (Object.hasOwn(input, "name")) update.name = requiredString(input.name, "name");
+  if (Object.hasOwn(input, "name")) update.name = providerName(input.name);
   if (Object.hasOwn(input, "baseUrl")) update.baseUrl = baseUrl(input.baseUrl);
   if (Object.hasOwn(input, "credentialReference")) {
     update.credentialReference = credentialReference(input.credentialReference);

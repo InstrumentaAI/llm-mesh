@@ -51,7 +51,7 @@ async fn routing_and_model_loaders_publish_to_request_services() {
         Arc::new(StaticModelCatalogSource(RawModelCatalogSnapshot {
             models: vec![RawModelCatalogRecord {
                 model_id: Uuid::from_u128(2),
-                model: "gpt-4o".to_owned(),
+                catalog_name: "local-openai/gpt-4o".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "gpt-4o".to_owned(),
@@ -72,7 +72,10 @@ async fn routing_and_model_loaders_publish_to_request_services() {
     model_loader.load().await.unwrap();
 
     let alias = policy.route_model("small", &[]).await.unwrap();
-    let raw_model = policy.route_model("gpt-4o", &[]).await.unwrap();
+    let raw_model = policy
+        .route_model("local-openai/gpt-4o", &[])
+        .await
+        .unwrap();
     assert_eq!(alias.provider_model, "gpt-4o");
     assert_eq!(raw_model.provider_model, "gpt-4o");
 }
@@ -103,12 +106,12 @@ fn routing_builder_rejects_duplicate_aliases() {
 }
 
 #[test]
-fn model_catalog_builder_rejects_duplicate_models() {
+fn model_catalog_builder_rejects_duplicate_catalog_names() {
     let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {
         models: vec![
             RawModelCatalogRecord {
                 model_id: Uuid::from_u128(1),
-                model: "gpt-4o".to_owned(),
+                catalog_name: "local-openai/gpt-4o".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
@@ -116,7 +119,7 @@ fn model_catalog_builder_rejects_duplicate_models() {
             },
             RawModelCatalogRecord {
                 model_id: Uuid::from_u128(2),
-                model: "gpt-4o".to_owned(),
+                catalog_name: "local-openai/gpt-4o".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),
@@ -129,9 +132,49 @@ fn model_catalog_builder_rejects_duplicate_models() {
 
     assert_eq!(
         error,
-        ModelCatalogSnapshotError::DuplicateModel {
-            model: "gpt-4o".to_owned()
+        ModelCatalogSnapshotError::DuplicateCatalogName {
+            catalog_name: "local-openai/gpt-4o".to_owned()
         }
+    );
+}
+
+#[test]
+fn model_catalog_builder_accepts_the_same_provider_model_from_different_connections() {
+    let snapshot = build_model_catalog_snapshot(RawModelCatalogSnapshot {
+        models: vec![
+            RawModelCatalogRecord {
+                model_id: Uuid::from_u128(1),
+                catalog_name: "local-openai/gpt-4o".to_owned(),
+                provider_id: Uuid::from_u128(10),
+                provider: "openai".to_owned(),
+                provider_model: "gpt-4o".to_owned(),
+                created_at: 1_789_156_800,
+            },
+            RawModelCatalogRecord {
+                model_id: Uuid::from_u128(2),
+                catalog_name: "azure-openai/gpt-4o".to_owned(),
+                provider_id: Uuid::from_u128(20),
+                provider: "openai".to_owned(),
+                provider_model: "gpt-4o".to_owned(),
+                created_at: 1_789_156_800,
+            },
+        ],
+    })
+    .unwrap();
+
+    assert_eq!(
+        snapshot
+            .target_for_catalog_name("local-openai/gpt-4o")
+            .unwrap()
+            .provider_id,
+        Uuid::from_u128(10)
+    );
+    assert_eq!(
+        snapshot
+            .target_for_catalog_name("azure-openai/gpt-4o")
+            .unwrap()
+            .provider_id,
+        Uuid::from_u128(20)
     );
 }
 
@@ -142,7 +185,7 @@ fn model_catalog_builder_rejects_duplicate_model_ids() {
         models: vec![
             RawModelCatalogRecord {
                 model_id,
-                model: "first".to_owned(),
+                catalog_name: "local-openai/first".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "first".to_owned(),
@@ -150,7 +193,7 @@ fn model_catalog_builder_rejects_duplicate_model_ids() {
             },
             RawModelCatalogRecord {
                 model_id,
-                model: "second".to_owned(),
+                catalog_name: "local-openai/second".to_owned(),
                 provider_id: Uuid::from_u128(1),
                 provider: "openai".to_owned(),
                 provider_model: "second".to_owned(),

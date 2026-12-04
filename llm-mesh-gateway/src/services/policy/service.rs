@@ -29,7 +29,7 @@ impl ModelRoutingPolicyService {
         }
     }
 
-    /// Resolves a single alias or raw model name to a concrete target.
+    /// Resolves a single alias or model catalog name to a concrete target.
     ///
     /// An alias always takes priority. A name that is not a configured alias
     /// is only routed if it is a known model in the catalog; otherwise the
@@ -51,7 +51,7 @@ impl ModelRoutingPolicyService {
         }
 
         catalog
-            .target_for_model(name)
+            .target_for_catalog_name(name)
             .cloned()
             .ok_or_else(|| PolicyError::Rejected(format!("unknown model '{name}'")))
     }
