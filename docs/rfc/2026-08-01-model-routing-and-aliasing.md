@@ -20,9 +20,10 @@ Every request names a model, and the gateway has to turn that name into a concre
 
 ### Naming: raw names and aliases
 
-Two ways to name a model:
+Three ways to name a model:
 
-- **Raw provider name** (`gpt-4o-mini`) when you want that exact model. This is the default.
+- **Raw provider name** (`gpt-4o-mini`) when it uniquely identifies one configured model. This remains compatible with existing OpenAI clients.
+- **Catalog name** (`local-openai/gpt-4o-mini`) when the same provider model is available through more than one provider connection.
 - **Alias** (`openai-small`) when you want a stable name you can repoint later, rather than naming a specific model. Aliases are opt-in.
 
 "Repoint" means changing what the alias maps to, in the alias config, without any caller changing their request.
@@ -48,8 +49,10 @@ The caller still sends `{"model": "openai-small", ...}` unchanged and now gets `
 Resolution runs after auth and before budget and the provider call. It reads the request's `model` and optional `fallback` list and produces an ordered target list, where a target is `{ provider, provider_model }`. Each name resolves the same way:
 
 1. **Alias match:** if the name is in the alias config, resolve it to that alias's target.
-2. **Raw model:** otherwise, if raw passthrough is on and the name is a known provider model, resolve to that target.
-3. **Neither:** reject with a 4xx (unknown model).
+2. **Catalog-name match:** otherwise, if the name is a known catalog name, resolve to that target.
+3. **Unique raw model:** otherwise, if the name matches exactly one configured provider model, resolve to that target.
+4. **Ambiguous raw model:** if multiple provider connections expose that raw model name, reject with a 4xx and require a catalog name.
+5. **Neither:** reject with a 4xx (unknown model).
 
 `model` is the primary target; each entry in `fallback` resolves the same way and appends in order. The response reports the concrete `provider_model` that served the request.
 
@@ -90,6 +93,7 @@ The alias config is maintained in the gateway, as a config file it loads. Caller
 ## How we'll know it's working
 
 - OpenAI's official library, using a raw model name, works unchanged.
+- A duplicate raw model name is rejected as ambiguous while each qualified catalog name resolves independently.
 - A request's `fallback` list serves the next target when the primary fails, for raw and aliased primaries.
 - Repointing an alias is a one-line config edit and shows up in the response.
 - Unknown models are rejected clearly.

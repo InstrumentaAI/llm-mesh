@@ -179,6 +179,29 @@ fn model_catalog_builder_accepts_the_same_provider_model_from_different_connecti
 }
 
 #[test]
+fn model_catalog_builder_accepts_a_provider_model_containing_slashes() {
+    let snapshot = build_model_catalog_snapshot(RawModelCatalogSnapshot {
+        models: vec![RawModelCatalogRecord {
+            model_id: Uuid::from_u128(1),
+            catalog_name: "bedrock/meta-llama/Llama-3.3-70B-Instruct".to_owned(),
+            provider_id: Uuid::from_u128(10),
+            provider: "openai".to_owned(),
+            provider_model: "meta-llama/Llama-3.3-70B-Instruct".to_owned(),
+            created_at: 1_789_156_800,
+        }],
+    })
+    .unwrap();
+
+    assert_eq!(
+        snapshot
+            .target_for_catalog_name("bedrock/meta-llama/Llama-3.3-70B-Instruct")
+            .unwrap()
+            .provider_model,
+        "meta-llama/Llama-3.3-70B-Instruct"
+    );
+}
+
+#[test]
 fn model_catalog_builder_rejects_duplicate_model_ids() {
     let model_id = Uuid::from_u128(1);
     let error = build_model_catalog_snapshot(RawModelCatalogSnapshot {

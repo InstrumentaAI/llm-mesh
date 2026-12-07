@@ -27,15 +27,21 @@ impl ModelCatalogSnapshot {
     pub fn new(models: impl IntoIterator<Item = (String, RouteTarget, i64)>) -> Self {
         let mut models_by_catalog_name = std::collections::HashMap::new();
         let mut catalog_names_by_id = std::collections::HashMap::new();
+        let mut model_ids_by_provider_model = std::collections::HashMap::<String, Vec<Uuid>>::new();
 
         for (catalog_name, target, created_at) in models {
             catalog_names_by_id.insert(target.model_id, catalog_name.clone());
+            model_ids_by_provider_model
+                .entry(target.provider_model.clone())
+                .or_default()
+                .push(target.model_id);
             models_by_catalog_name.insert(catalog_name, ModelCatalogEntry { target, created_at });
         }
 
         Self {
             models_by_catalog_name,
             catalog_names_by_id,
+            model_ids_by_provider_model,
         }
     }
 
@@ -50,6 +56,18 @@ impl ModelCatalogSnapshot {
     pub fn target_for_model_id(&self, model_id: Uuid) -> Option<&RouteTarget> {
         let catalog_name = self.catalog_names_by_id.get(&model_id)?;
         self.target_for_catalog_name(catalog_name)
+    }
+
+    /// Returns every configured target whose upstream model name matches.
+    pub fn targets_for_provider_model<'a>(
+        &'a self,
+        provider_model: &str,
+    ) -> impl Iterator<Item = &'a RouteTarget> + 'a {
+        self.model_ids_by_provider_model
+            .get(provider_model)
+            .into_iter()
+            .flatten()
+            .filter_map(|model_id| self.target_for_model_id(*model_id))
     }
 
     /// Iterates over every model and its retained metadata.

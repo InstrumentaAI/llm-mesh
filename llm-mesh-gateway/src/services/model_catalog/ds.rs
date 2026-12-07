@@ -28,6 +28,7 @@ ModelCatalogSnapshot {
 pub struct ModelCatalogSnapshot {
     pub(super) models_by_catalog_name: HashMap<String, ModelCatalogEntry>,
     pub(super) catalog_names_by_id: HashMap<Uuid, String>,
+    pub(super) model_ids_by_provider_model: HashMap<String, Vec<Uuid>>,
 }
 
 /// Validated model metadata retained in the active catalog snapshot.

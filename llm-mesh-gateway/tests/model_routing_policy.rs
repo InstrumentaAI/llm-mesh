@@ -69,7 +69,7 @@ async fn resolves_a_configured_alias_to_its_target() {
 }
 
 #[tokio::test]
-async fn resolves_a_known_raw_model_from_the_catalog() {
+async fn resolves_a_known_catalog_name() {
     let policy = policy_service(
         [],
         [("local-openai/gpt-4o".to_owned(), target(1, "gpt-4o"))],
@@ -82,6 +82,51 @@ async fn resolves_a_known_raw_model_from_the_catalog() {
 
     assert_eq!(routed.provider, ProviderId::OpenAi);
     assert_eq!(routed.provider_model, "gpt-4o");
+}
+
+#[tokio::test]
+async fn resolves_a_unique_raw_provider_model_name() {
+    let policy = policy_service(
+        [],
+        [("local-openai/gpt-4o".to_owned(), target(1, "gpt-4o"))],
+    );
+
+    let routed = policy.route_model("gpt-4o", &[]).await.unwrap();
+
+    assert_eq!(routed.provider_model, "gpt-4o");
+}
+
+#[tokio::test]
+async fn rejects_an_ambiguous_raw_provider_model_name() {
+    let policy = policy_service(
+        [],
+        [
+            ("local-openai/gpt-4o".to_owned(), target(1, "gpt-4o")),
+            ("azure-openai/gpt-4o".to_owned(), target(2, "gpt-4o")),
+        ],
+    );
+
+    let error = policy.route_model("gpt-4o", &[]).await.unwrap_err();
+
+    assert!(matches!(error, PolicyError::Rejected(message) if message.contains("ambiguous")));
+}
+
+#[tokio::test]
+async fn resolves_qualified_names_when_raw_provider_model_is_ambiguous() {
+    let policy = policy_service(
+        [],
+        [
+            ("local-openai/gpt-4o".to_owned(), target(1, "gpt-4o")),
+            ("azure-openai/gpt-4o".to_owned(), target(2, "gpt-4o")),
+        ],
+    );
+
+    let routed = policy
+        .route_model("azure-openai/gpt-4o", &[])
+        .await
+        .unwrap();
+
+    assert_eq!(routed.model_id, Uuid::from_u128(2));
 }
 
 #[tokio::test]

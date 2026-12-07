@@ -29,11 +29,10 @@ impl ModelRoutingPolicyService {
         }
     }
 
-    /// Resolves a single alias or model catalog name to a concrete target.
+    /// Resolves a single alias, catalog name, or unambiguous provider model name.
     ///
-    /// An alias always takes priority. A name that is not a configured alias
-    /// is only routed if it is a known model in the catalog; otherwise the
-    /// name is rejected instead of being forwarded to a provider unchecked.
+    /// Aliases take priority, followed by exact catalog names. A raw provider
+    /// model remains compatible when it identifies exactly one catalog entry.
     fn resolve(
         routing: &ModelRoutingSnapshot,
         catalog: &ModelCatalogSnapshot,
@@ -50,10 +49,21 @@ impl ModelRoutingPolicyService {
                 });
         }
 
-        catalog
-            .target_for_catalog_name(name)
-            .cloned()
-            .ok_or_else(|| PolicyError::Rejected(format!("unknown model '{name}'")))
+        if let Some(target) = catalog.target_for_catalog_name(name) {
+            return Ok(target.clone());
+        }
+
+        let mut raw_targets = catalog.targets_for_provider_model(name);
+        let Some(target) = raw_targets.next() else {
+            return Err(PolicyError::Rejected(format!("unknown model '{name}'")));
+        };
+        if raw_targets.next().is_some() {
+            return Err(PolicyError::Rejected(format!(
+                "model '{name}' is ambiguous; use a qualified catalog name"
+            )));
+        }
+
+        Ok(target.clone())
     }
 }
 

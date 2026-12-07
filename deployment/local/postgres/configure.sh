@@ -20,11 +20,6 @@ for variable in OPENAI_MODEL LLM_MESH_CLIENT_API_KEY; do
   fi
 done
 
-if [[ "$OPENAI_MODEL" == */* ]]; then
-  echo "OPENAI_MODEL cannot contain '/'" >&2
-  exit 1
-fi
-
 client_key_hash="$(printf '%s' "$LLM_MESH_CLIENT_API_KEY" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
 
 docker compose --file "$compose_file" exec --no-TTY \
