@@ -1,6 +1,10 @@
 import { modelErrorResponse, requestJson } from "@/server/models/http";
 import { getModel, modelResponse, updateModel } from "@/server/models/service";
 import { parseModelId, parseModelUpdate } from "@/server/models/validation";
+import {
+  authenticatedUser,
+  authenticationRequiredResponse,
+} from "@/server/authentication/service";
 
 type ModelRouteContext = {
   params: Promise<{ id: string }>;
@@ -9,6 +13,10 @@ type ModelRouteContext = {
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, context: ModelRouteContext) {
+  if (!(await authenticatedUser())) {
+    return authenticationRequiredResponse();
+  }
+
   try {
     const id = parseModelId((await context.params).id);
     return Response.json(modelResponse(await getModel(id)));
@@ -18,6 +26,10 @@ export async function GET(_request: Request, context: ModelRouteContext) {
 }
 
 export async function PATCH(request: Request, context: ModelRouteContext) {
+  if (!(await authenticatedUser())) {
+    return authenticationRequiredResponse();
+  }
+
   try {
     const id = parseModelId((await context.params).id);
     const update = parseModelUpdate(await requestJson(request));

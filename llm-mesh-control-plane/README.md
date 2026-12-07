@@ -25,7 +25,18 @@ Database-backed functionality will require `.env.local` with the PostgreSQL conn
 
 ```sh
 DATABASE_URL=postgres://llm_mesh:llm_mesh@localhost:5432/llm_mesh
+AUTH_SECRET=replace-with-a-random-secret
+AUTH_TRUST_HOST=true
+AUTH_OIDC_ISSUER=https://identity.example.com
+AUTH_OIDC_CLIENT_ID=llm-mesh-control-plane
+AUTH_OIDC_CLIENT_SECRET=replace-with-the-oidc-client-secret
+CONTROL_PLANE_AUTHORIZED_EMAILS=admin@example.com,developer@example.com
 ```
+
+Register `http://localhost:3000/api/auth/callback/oidc` as the local callback URL with the
+OIDC provider. `CONTROL_PLANE_AUTHORIZED_EMAILS` is a comma-separated allowlist used until
+database-backed roles and permissions are introduced. Authentication fails closed when any
+required authentication setting is missing.
 
 ## Boundaries
 

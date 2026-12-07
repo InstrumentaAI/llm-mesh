@@ -4,6 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 
+import { logout } from "@/app/actions/authentication";
+
 const navigation = [
   { label: "Overview", href: "/overview" },
   { label: "Providers", href: "/providers" },
@@ -11,7 +13,26 @@ const navigation = [
   { label: "Clients", href: "/clients" },
 ];
 
-export function WorkspaceShell({ children }: Readonly<{ children: ReactNode }>) {
+type WorkspaceUser = {
+  name?: string | null;
+  email?: string | null;
+};
+
+type WorkspaceShellProperties = Readonly<{
+  children: ReactNode;
+  user: WorkspaceUser;
+}>;
+
+function initials(user: WorkspaceUser): string {
+  const source = user.name?.trim() || user.email?.trim() || "User";
+  return source
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+}
+
+export function WorkspaceShell({ children, user }: WorkspaceShellProperties) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   return (
@@ -45,8 +66,19 @@ export function WorkspaceShell({ children }: Readonly<{ children: ReactNode }>) 
           Production
           <span className="environment">PROD</span>
         </div>
-        <div className="profile" aria-label="Current user">
-          AS
+        <div className="session-controls">
+          <div className="session-identity">
+            <span>{user.name || user.email}</span>
+            {user.name && user.email ? <small>{user.email}</small> : null}
+          </div>
+          <div className="profile" aria-label="Current user">
+            {initials(user)}
+          </div>
+          <form action={logout}>
+            <button className="sign-out-action" type="submit">
+              Sign out
+            </button>
+          </form>
         </div>
       </header>
 
