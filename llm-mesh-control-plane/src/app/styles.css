@@ -129,6 +129,76 @@ button {
   font-weight: 700;
 }
 
+.session-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+}
+
+.session-identity {
+  display: grid;
+  justify-items: end;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.session-identity small {
+  color: var(--secondary);
+  font-size: 10px;
+  font-weight: 450;
+}
+
+.sign-out-action {
+  padding: 5px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  color: var(--secondary);
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.sign-out-action:hover {
+  color: var(--accent);
+  background: var(--soft-accent);
+}
+
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--canvas);
+}
+
+.login-card {
+  width: min(420px, 100%);
+  display: grid;
+  gap: 24px;
+  padding: 32px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: 0 18px 44px rgb(26 27 31 / 8%);
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.login-description {
+  margin: 9px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.login-action {
+  width: 100%;
+}
+
 .sidebar {
   grid-area: sidebar;
   min-width: 0;
