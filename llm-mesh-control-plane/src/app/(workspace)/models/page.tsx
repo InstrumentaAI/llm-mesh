@@ -1,11 +1,5 @@
-import { ResourcePlaceholder } from "@/components/resource-placeholder";
+import { ModelManager } from "@/components/models/model-manager";
 
 export default function ModelsPage() {
-  return (
-    <ResourcePlaceholder
-      title="Models & aliases"
-      description="Manage the model catalog, public aliases, capabilities, and availability."
-      action="Add model"
-    />
-  );
+  return <ModelManager />;
 }
