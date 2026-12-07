@@ -8,7 +8,11 @@ import { fetchProviders } from "./provider-client";
 import { ProviderForm } from "./provider-form";
 import { ProviderTable } from "./provider-table";
 
-export function ProviderManager() {
+type ProviderManagerProperties = {
+  canManage: boolean;
+};
+
+export function ProviderManager({ canManage }: ProviderManagerProperties) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,9 +58,11 @@ export function ProviderManager() {
           <h1>Providers</h1>
           <p>Configure upstream provider connections and their credential references.</p>
         </div>
-        <button className="primary-action" type="button" onClick={openCreateForm}>
-          Add provider
-        </button>
+        {canManage ? (
+          <button className="primary-action" type="button" onClick={openCreateForm}>
+            Add provider
+          </button>
+        ) : null}
       </header>
 
       <section className="resource-panel" aria-live="polite">
@@ -76,7 +82,7 @@ export function ProviderManager() {
           </div>
         ) : null}
         {!loading && !error && providers.length > 0 ? (
-          <ProviderTable providers={providers} onEdit={openEditForm} />
+          <ProviderTable providers={providers} onEdit={canManage ? openEditForm : undefined} />
         ) : null}
       </section>
 

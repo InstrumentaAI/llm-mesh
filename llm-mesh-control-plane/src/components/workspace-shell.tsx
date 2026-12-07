@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 
 import { logout } from "@/app/actions/authentication";
+import type { ControlPlaneRole } from "@/server/authentication/types";
 
 const navigation = [
   { label: "Overview", href: "/overview" },
@@ -16,6 +17,7 @@ const navigation = [
 type WorkspaceUser = {
   name?: string | null;
   email?: string | null;
+  role: ControlPlaneRole;
 };
 
 type WorkspaceShellProperties = Readonly<{
@@ -69,7 +71,10 @@ export function WorkspaceShell({ children, user }: WorkspaceShellProperties) {
         <div className="session-controls">
           <div className="session-identity">
             <span>{user.name || user.email}</span>
-            {user.name && user.email ? <small>{user.email}</small> : null}
+            <small>
+              {user.name && user.email ? `${user.email} · ` : ""}
+              {user.role}
+            </small>
           </div>
           <div className="profile" aria-label="Current user">
             {initials(user)}

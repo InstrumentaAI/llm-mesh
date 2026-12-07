@@ -7,7 +7,7 @@ import { providerTypeLabel } from "@/provider-types";
 
 type ProviderTableProps = {
   providers: Provider[];
-  onEdit: (provider: Provider) => void;
+  onEdit?: (provider: Provider) => void;
 };
 
 type SortKey = "name" | "createdAt" | "updatedAt";
@@ -86,7 +86,7 @@ export function ProviderTable({ providers, onEdit }: ProviderTableProps) {
             <th>Status</th>
             {sortHeader("Created at", "createdAt")}
             {sortHeader("Updated at", "updatedAt")}
-            <th aria-label="Actions" />
+            {onEdit ? <th aria-label="Actions" /> : null}
           </tr>
         </thead>
         <tbody>
@@ -113,11 +113,13 @@ export function ProviderTable({ providers, onEdit }: ProviderTableProps) {
                   {DATE_TIME_FORMAT.format(new Date(provider.updatedAt))}
                 </time>
               </td>
-              <td className="table-action-cell">
-                <button className="table-action" type="button" onClick={() => onEdit(provider)}>
-                  Edit
-                </button>
-              </td>
+              {onEdit ? (
+                <td className="table-action-cell">
+                  <button className="table-action" type="button" onClick={() => onEdit(provider)}>
+                    Edit
+                  </button>
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
