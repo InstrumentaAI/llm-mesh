@@ -1,0 +1,55 @@
+name: TypeScript Build
+
+on:
+  pull_request:
+    paths:
+      - "llm-mesh-control-plane/**"
+      - ".github/workflows/typescript-build.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "llm-mesh-control-plane/**"
+      - ".github/workflows/typescript-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typescript-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript-build:
+    name: TypeScript Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: llm-mesh-control-plane
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: llm-mesh-control-plane/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check types
+        run: pnpm typecheck
+
+      - name: Build control plane
+        run: pnpm build
