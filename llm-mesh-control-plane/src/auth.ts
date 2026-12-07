@@ -30,7 +30,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth(() => {
     },
     callbacks: {
       signIn({ profile, user }) {
-        if (profile?.email_verified === false) {
+        if (profile?.email_verified !== true) {
           return false;
         }
 
