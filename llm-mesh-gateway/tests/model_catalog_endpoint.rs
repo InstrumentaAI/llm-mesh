@@ -81,14 +81,14 @@ fn test_app(models: ModelCatalogSnapshot) -> axum::Router {
     router(state)
 }
 
-fn model(name: &str, created_at: i64) -> (String, RouteTarget, i64) {
+fn model(catalog_name: &str, provider_model: &str, created_at: i64) -> (String, RouteTarget, i64) {
     (
-        name.to_owned(),
+        catalog_name.to_owned(),
         RouteTarget {
             model_id: Uuid::from_u128(created_at as u128),
             provider_id: Uuid::from_u128(1),
             provider: ProviderId::OpenAi,
-            provider_model: name.to_owned(),
+            provider_model: provider_model.to_owned(),
         },
         created_at,
     )
@@ -97,8 +97,8 @@ fn model(name: &str, created_at: i64) -> (String, RouteTarget, i64) {
 #[tokio::test]
 async fn lists_available_models_in_id_order() {
     let application = test_app(ModelCatalogSnapshot::new([
-        model("z-model", 200),
-        model("a-model", 100),
+        model("local-openai/z-model", "z-model", 200),
+        model("local-openai/a-model", "a-model", 100),
     ]));
     let request = Request::get("/v1/models")
         .header("authorization", format!("Bearer {TEST_API_KEY}"))
@@ -111,12 +111,12 @@ async fn lists_available_models_in_id_order() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["object"], "list");
-    assert_eq!(body["data"][0]["id"], "a-model");
+    assert_eq!(body["data"][0]["id"], "local-openai/a-model");
     assert_eq!(body["data"][0]["created"], 100);
     assert_eq!(body["data"][0]["owned_by"], "openai");
     assert_eq!(body["data"][0]["object"], "model");
     assert!(body["data"][0]["shutdown_date"].is_null());
-    assert_eq!(body["data"][1]["id"], "z-model");
+    assert_eq!(body["data"][1]["id"], "local-openai/z-model");
 }
 
 #[tokio::test]

@@ -16,6 +16,7 @@ fi
 
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 gateway_node_port="${GATEWAY_NODE_PORT:-30080}"
+catalog_model="local-openai/${OPENAI_MODEL:-}"
 
 if ! command -v curl >/dev/null 2>&1; then
   echo "Required command is not installed: curl" >&2
@@ -43,7 +44,7 @@ echo "Sending one chat completion request to ${gateway_url}"
 curl --fail-with-body \
   --header "Authorization: Bearer ${LLM_MESH_CLIENT_API_KEY}" \
   --header 'Content-Type: application/json' \
-  --data "{\"model\":\"${OPENAI_MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly one word: how are you ?\"}]}" \
+  --data "{\"model\":\"${catalog_model}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly one word: how are you ?\"}]}" \
   "${gateway_url}/v1/chat/completions"
 printf '\n'
 
@@ -53,6 +54,6 @@ curl --fail-with-body \
   --header "Authorization: Bearer ${LLM_MESH_CLIENT_API_KEY}" \
   --header 'Content-Type: application/json' \
   --header 'Accept: text/event-stream' \
-  --data "{\"model\":\"${OPENAI_MODEL}\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly two words: how are you?\"}]}" \
+  --data "{\"model\":\"${catalog_model}\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly two words: how are you?\"}]}" \
   "${gateway_url}/v1/chat/completions"
 printf '\n'

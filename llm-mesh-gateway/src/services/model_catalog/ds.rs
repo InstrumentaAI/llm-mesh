@@ -15,14 +15,20 @@ provider reject it instead.
 
 ```text
 ModelCatalogSnapshot {
-    "gpt-4o" -> RouteTarget { model_id, provider_id, provider: OpenAi, provider_model: "gpt-4o" },
+    "local-openai/gpt-4o" -> RouteTarget {
+        model_id,
+        provider_id,
+        provider: OpenAi,
+        provider_model: "gpt-4o",
+    },
 }
 ```
 */
 #[derive(Default)]
 pub struct ModelCatalogSnapshot {
-    pub(super) models_by_name: HashMap<String, ModelCatalogEntry>,
-    pub(super) model_names_by_id: HashMap<Uuid, String>,
+    pub(super) models_by_catalog_name: HashMap<String, ModelCatalogEntry>,
+    pub(super) catalog_names_by_id: HashMap<Uuid, String>,
+    pub(super) model_ids_by_provider_model: HashMap<String, Vec<Uuid>>,
 }
 
 /// Validated model metadata retained in the active catalog snapshot.
@@ -35,7 +41,7 @@ pub struct ModelCatalogEntry {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RawModelCatalogRecord {
     pub model_id: Uuid,
-    pub model: String,
+    pub catalog_name: String,
     pub provider_id: Uuid,
     pub provider: String,
     pub provider_model: String,
@@ -52,13 +58,16 @@ pub struct RawModelCatalogSnapshot {
 #[derive(Debug, Error, Eq, PartialEq)]
 pub enum ModelCatalogSnapshotError {
     #[error("model-catalog name cannot be empty")]
-    EmptyModelName,
-    #[error("model '{model}' has an empty provider model")]
-    EmptyProviderModel { model: String },
-    #[error("model '{model}' uses unsupported provider '{provider}'")]
-    UnsupportedProvider { model: String, provider: String },
-    #[error("model '{model}' appears more than once")]
-    DuplicateModel { model: String },
+    EmptyCatalogName,
+    #[error("model catalog entry '{catalog_name}' has an empty provider model")]
+    EmptyProviderModel { catalog_name: String },
+    #[error("model catalog entry '{catalog_name}' uses unsupported provider '{provider}'")]
+    UnsupportedProvider {
+        catalog_name: String,
+        provider: String,
+    },
+    #[error("model catalog name '{catalog_name}' appears more than once")]
+    DuplicateCatalogName { catalog_name: String },
     #[error("model ID '{model_id}' appears more than once")]
     DuplicateModelId { model_id: Uuid },
 }
