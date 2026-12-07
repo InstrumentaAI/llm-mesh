@@ -1,27 +1,27 @@
-name: Control Plane
+name: TypeScript Build
 
 on:
   pull_request:
     paths:
       - "llm-mesh-control-plane/**"
-      - ".github/workflows/control-plane.yml"
+      - ".github/workflows/typescript-build.yml"
   push:
     branches:
       - main
     paths:
       - "llm-mesh-control-plane/**"
-      - ".github/workflows/control-plane.yml"
+      - ".github/workflows/typescript-build.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: control-plane-${{ github.ref }}
+  group: typescript-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  control-plane:
-    name: Control Plane
+  typescript-build:
+    name: TypeScript Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
