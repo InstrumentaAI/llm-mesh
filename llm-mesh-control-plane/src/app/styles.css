@@ -767,6 +767,147 @@ button {
   gap: 8px;
 }
 
+.credential-banner,
+.client-editor {
+  margin-top: 16px;
+}
+
+.credential-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--soft-accent);
+}
+
+.credential-banner div {
+  min-width: 150px;
+}
+
+.credential-banner p {
+  margin: 2px 0 0;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.credential-banner code {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.client-editor {
+  padding: 20px;
+}
+
+.section-heading,
+.danger-zone,
+.client-member-list li,
+.model-permission-list label,
+.inline-form,
+.form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.section-heading h2,
+.client-detail-grid h3,
+.danger-zone h3 {
+  margin: 0;
+}
+
+.section-heading p,
+.danger-zone p {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.stacked-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.stacked-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.stacked-form input,
+.stacked-form select,
+.inline-form input,
+.inline-form select,
+.model-permission-list select {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.form-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.client-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  margin-top: 24px;
+}
+
+.client-member-list,
+.model-permission-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.client-member-list li,
+.model-permission-list label {
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+}
+
+.client-member-list small {
+  display: block;
+  margin-top: 2px;
+  color: var(--secondary);
+  text-transform: capitalize;
+}
+
+.inline-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.inline-form {
+  justify-content: flex-start;
+}
+
+.inline-form input {
+  flex: 1;
+}
+
+.danger-zone {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
+}
+
 @media (max-width: 760px) {
   .workspace-shell,
   .workspace-shell.sidebar-collapsed {
@@ -830,6 +971,18 @@ button {
 
   .dialog-actions > div {
     justify-content: flex-end;
+  }
+
+  .credential-banner,
+  .inline-form,
+  .danger-zone {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .stacked-form,
+  .client-detail-grid {
+    grid-template-columns: 1fr;
   }
 }
 

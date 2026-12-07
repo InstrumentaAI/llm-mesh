@@ -47,6 +47,14 @@ models; only administrators may create or update them. Provider- and model-speci
 permissions are outside this initial RBAC implementation. Authentication fails closed when any
 required authentication setting is missing.
 
+Gateway clients are shared resources managed through client memberships. Administrators and
+developers can create clients and become their owner. An owner can add developers and viewers,
+transfer ownership, and revoke the client. Client developers can change model permissions, while
+viewers have read-only access. A client has exactly one owner, and global administrators retain
+emergency override access. Generated client API keys are returned once; only their SHA-256 hashes
+are stored in PostgreSQL. Existing clients initially have no membership; a global administrator can
+add a member and assign that member as the initial owner.
+
 ## Boundaries
 
 - UI pages and API route handlers use the same server services.
