@@ -49,7 +49,7 @@ client.chat_completion(...)
 client.response(...)  # not yet available
 client.embedding(...)
 client.models()  # not yet available
-client.decision(...)  # not yet available
+client.decision(...)
 ```
 
 Create one embedding or a batch of embeddings with the same client:
@@ -59,6 +59,22 @@ result = client.embedding(
     model="embedding-default",
     input=["First document", "Second document"],
     model_fallbacks=["embedding-backup"],
+)
+```
+
+Evaluate structured questions with the Decisions API:
+
+```python
+result = client.decision(
+    model="review-policy",
+    input="Approve this expense request",
+    questions=[
+        {
+            "id": "requires_review",
+            "prompt": "Does this request require manual review?",
+            "type": "boolean",
+        }
+    ],
 )
 ```
 
