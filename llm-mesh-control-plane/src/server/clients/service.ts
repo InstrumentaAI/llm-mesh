@@ -4,15 +4,25 @@ import type { AuthenticatedUser } from "@/server/authentication/service";
 import {
   assignClientDeveloperRecord,
   deleteClientDeveloperRecord,
+  findClientBudgetPolicyRecord,
   findClientRecord,
   insertClientRecord,
   listClientDeveloperRecords,
   listClientModelPermissionRecords,
+  listClientRateLimitPolicyRecords,
   listClientRecords,
   replaceClientModelPermissionRecords,
+  replaceClientBudgetPolicyRecord,
+  replaceClientRateLimitPolicyRecords,
   revokeClientRecord,
 } from "./repository";
-import type { ClientCreate, ClientDeveloperUpdate, ModelPermissionUpdate } from "./types";
+import type {
+  BudgetPolicyUpdate,
+  ClientCreate,
+  ClientDeveloperUpdate,
+  ModelPermissionUpdate,
+  RateLimitPolicyUpdate,
+} from "./types";
 
 export class ClientNotFoundError extends Error {}
 export class ClientAuthorizationError extends Error {}
@@ -50,11 +60,19 @@ export async function createClient(user: AuthenticatedUser, configuration: Clien
 
 export async function getClient(user: AuthenticatedUser, clientId: string) {
   const client = await clientForUser(user, clientId);
-  const [developers, modelPermissions] = await Promise.all([
+  const [developers, modelPermissions, budgetPolicy, rateLimitPolicies] = await Promise.all([
     listClientDeveloperRecords(clientId),
     listClientModelPermissionRecords(clientId),
+    findClientBudgetPolicyRecord(clientId),
+    listClientRateLimitPolicyRecords(clientId),
   ]);
-  return { ...client, developers, modelPermissions } satisfies GatewayClientDetails;
+  return {
+    ...client,
+    developers,
+    modelPermissions,
+    budgetPolicy,
+    rateLimitPolicies,
+  } satisfies GatewayClientDetails;
 }
 
 export async function updateClientModelPermissions(
@@ -69,6 +87,35 @@ export async function updateClientModelPermissions(
     );
   }
   await replaceClientModelPermissionRecords(clientId, permissions);
+  return getClient(user, clientId);
+}
+
+async function requireClientModification(user: AuthenticatedUser, clientId: string) {
+  const client = await clientForUser(user, clientId);
+  if (!client.canModify) {
+    throw new ClientAuthorizationError(
+      "Only the administrator or an assigned developer can change client policies",
+    );
+  }
+}
+
+export async function updateClientBudgetPolicy(
+  user: AuthenticatedUser,
+  clientId: string,
+  policy: BudgetPolicyUpdate,
+) {
+  await requireClientModification(user, clientId);
+  await replaceClientBudgetPolicyRecord(clientId, policy);
+  return getClient(user, clientId);
+}
+
+export async function updateClientRateLimitPolicies(
+  user: AuthenticatedUser,
+  clientId: string,
+  policies: RateLimitPolicyUpdate[],
+) {
+  await requireClientModification(user, clientId);
+  await replaceClientRateLimitPolicyRecords(clientId, policies);
   return getClient(user, clientId);
 }
 

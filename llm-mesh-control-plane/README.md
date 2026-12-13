@@ -48,10 +48,11 @@ administrator may create or update providers and models. Authentication fails cl
 required authentication setting is missing.
 
 Only the administrator may create or revoke gateway clients and assign developers to them. An
-assigned developer may change model permissions for that client but cannot create clients or change
-developer assignments. Viewers cannot alter any resource. A developer must sign in once and hold
-the global `developer` role before the administrator can assign them to a client. Generated client
-API keys are returned once; only their SHA-256 hashes are stored in PostgreSQL.
+assigned developer may change model permissions, the client-wide token quota, and client-wide
+request rate limits for that client, but cannot create clients or change developer assignments.
+Viewers cannot alter any resource. A developer must sign in once and hold the global `developer`
+role before the administrator can assign them to a client. Generated client API keys are returned
+once; only their SHA-256 hashes are stored in PostgreSQL.
 
 ## Boundaries
 

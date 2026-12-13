@@ -2,10 +2,22 @@ import "server-only";
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import type { ClientDeveloper, ClientModelPermission, ClientType, GatewayClient } from "@/client-types";
+import type {
+  ClientBudgetPolicy,
+  ClientDeveloper,
+  ClientModelPermission,
+  ClientRateLimitPolicy,
+  ClientType,
+  GatewayClient,
+} from "@/client-types";
 import { database } from "@/server/database";
 
-import type { ClientCreate, ModelPermissionUpdate } from "./types";
+import type {
+  BudgetPolicyUpdate,
+  ClientCreate,
+  ModelPermissionUpdate,
+  RateLimitPolicyUpdate,
+} from "./types";
 
 type ClientRow = {
   id: string;
@@ -22,6 +34,13 @@ type ClientRow = {
 
 type DeveloperRow = { user_id: string; email: string; display_name: string | null };
 type ModelPermissionRow = { model_id: string; catalog_name: string; effect: "allow" | "deny" };
+type BudgetPolicyRow = { quota: string; period_hours: number; enabled: boolean };
+type RateLimitPolicyRow = {
+  id: string;
+  limit_value: string;
+  window_seconds: number;
+  enabled: boolean;
+};
 
 export class ClientNameConflictError extends Error {}
 export class ClientDeveloperConflictError extends Error {}
@@ -147,6 +166,41 @@ export async function listClientModelPermissionRecords(clientId: string) {
   }));
 }
 
+export async function findClientBudgetPolicyRecord(clientId: string) {
+  const sql = database();
+  const rows = await sql<BudgetPolicyRow[]>`
+    SELECT limit_amount::TEXT AS quota, period_hours, enabled
+    FROM budget_policies
+    WHERE client_id = ${clientId}
+    LIMIT 1
+  `;
+
+  return rows[0]
+    ? {
+        quota: rows[0].quota,
+        periodHours: rows[0].period_hours,
+        enabled: rows[0].enabled,
+      } satisfies ClientBudgetPolicy
+    : null;
+}
+
+export async function listClientRateLimitPolicyRecords(clientId: string) {
+  const sql = database();
+  const rows = await sql<RateLimitPolicyRow[]>`
+    SELECT id, limit_value::TEXT AS limit_value, window_seconds, enabled
+    FROM rate_limit_policies
+    WHERE client_id = ${clientId} AND model_id IS NULL
+    ORDER BY window_seconds
+  `;
+
+  return rows.map<ClientRateLimitPolicy>((row) => ({
+    id: row.id,
+    limitValue: row.limit_value,
+    windowSeconds: row.window_seconds,
+    enabled: row.enabled,
+  }));
+}
+
 export async function replaceClientModelPermissionRecords(
   clientId: string,
   permissions: ModelPermissionUpdate[],
@@ -158,6 +212,62 @@ export async function replaceClientModelPermissionRecords(
       await transaction`
         INSERT INTO client_model_permissions (client_id, model_id, effect)
         VALUES (${clientId}, ${permission.modelId}, ${permission.effect})
+      `;
+    }
+  });
+}
+
+export async function replaceClientBudgetPolicyRecord(
+  clientId: string,
+  policy: BudgetPolicyUpdate,
+) {
+  const sql = database();
+  if (!policy) {
+    await sql`DELETE FROM budget_policies WHERE client_id = ${clientId}`;
+    return;
+  }
+
+  await sql`
+    INSERT INTO budget_policies (id, client_id, limit_amount, period_hours, enabled)
+    VALUES (${randomUUID()}, ${clientId}, ${policy.quota}, ${policy.periodHours}, ${policy.enabled})
+    ON CONFLICT (client_id) DO UPDATE
+    SET
+      limit_amount = EXCLUDED.limit_amount,
+      period_hours = EXCLUDED.period_hours,
+      enabled = EXCLUDED.enabled,
+      updated_at = CURRENT_TIMESTAMP
+  `;
+}
+
+export async function replaceClientRateLimitPolicyRecords(
+  clientId: string,
+  policies: RateLimitPolicyUpdate[],
+) {
+  const sql = database();
+  await sql.begin(async (transaction) => {
+    const existing = await transaction<{ id: string; window_seconds: number }[]>`
+      SELECT id, window_seconds
+      FROM rate_limit_policies
+      WHERE client_id = ${clientId} AND model_id IS NULL
+      FOR UPDATE
+    `;
+    const policyIds = new Map(existing.map((policy) => [policy.window_seconds, policy.id]));
+
+    await transaction`
+      DELETE FROM rate_limit_policies
+      WHERE client_id = ${clientId} AND model_id IS NULL
+    `;
+
+    for (const policy of policies) {
+      await transaction`
+        INSERT INTO rate_limit_policies (
+          id, client_id, model_id, limit_value, window_seconds, enabled
+        )
+        VALUES (
+          ${policyIds.get(policy.windowSeconds) ?? randomUUID()},
+          ${clientId}, NULL, ${policy.limitValue},
+          ${policy.windowSeconds}, ${policy.enabled}
+        )
       `;
     }
   });

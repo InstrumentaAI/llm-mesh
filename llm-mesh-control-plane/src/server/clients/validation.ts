@@ -1,6 +1,12 @@
 import { CLIENT_TYPES } from "@/client-types";
 
-import type { ClientCreate, ClientDeveloperUpdate, ModelPermissionUpdate } from "./types";
+import type {
+  BudgetPolicyUpdate,
+  ClientCreate,
+  ClientDeveloperUpdate,
+  ModelPermissionUpdate,
+  RateLimitPolicyUpdate,
+} from "./types";
 
 export class ClientValidationError extends Error {}
 
@@ -26,6 +32,31 @@ function uuid(value: unknown, field: string): string {
     )
   ) {
     throw new ClientValidationError(`${field} must be a valid UUID`);
+  }
+  return value;
+}
+
+function positiveInteger(value: unknown, field: string): number {
+  if (!Number.isSafeInteger(value) || Number(value) <= 0) {
+    throw new ClientValidationError(`${field} must be a positive integer`);
+  }
+  return Number(value);
+}
+
+function positiveBigInteger(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) {
+    throw new ClientValidationError(`${field} must be a positive integer`);
+  }
+
+  if (BigInt(value) > 9_223_372_036_854_775_807n) {
+    throw new ClientValidationError(`${field} is too large`);
+  }
+  return value;
+}
+
+function boolean(value: unknown, field: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new ClientValidationError(`${field} must be a boolean`);
   }
   return value;
 }
@@ -104,5 +135,40 @@ export function parseModelPermissions(value: unknown): ModelPermissionUpdate[] {
     }
 
     return { modelId, effect: permission.effect };
+  });
+}
+
+export function parseBudgetPolicy(value: unknown): BudgetPolicyUpdate {
+  const input = object(value);
+  if (input.policy === null) return null;
+
+  const policy = object(input.policy);
+  return {
+    quota: positiveBigInteger(policy.quota, "quota"),
+    periodHours: positiveInteger(policy.periodHours, "periodHours"),
+    enabled: boolean(policy.enabled, "enabled"),
+  };
+}
+
+export function parseRateLimitPolicies(value: unknown): RateLimitPolicyUpdate[] {
+  const input = object(value);
+  if (!Array.isArray(input.policies)) {
+    throw new ClientValidationError("policies must be an array");
+  }
+
+  const windows = new Set<number>();
+  return input.policies.map((entry) => {
+    const policy = object(entry);
+    const windowSeconds = positiveInteger(policy.windowSeconds, "windowSeconds");
+    if (windows.has(windowSeconds)) {
+      throw new ClientValidationError("rate limits cannot contain duplicate windows");
+    }
+    windows.add(windowSeconds);
+
+    return {
+      limitValue: positiveBigInteger(policy.limitValue, "limitValue"),
+      windowSeconds,
+      enabled: boolean(policy.enabled, "enabled"),
+    };
   });
 }

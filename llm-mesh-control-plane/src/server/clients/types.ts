@@ -15,3 +15,15 @@ export type ModelPermissionUpdate = {
   modelId: string;
   effect: "allow" | "deny";
 };
+
+export type BudgetPolicyUpdate = {
+  quota: string;
+  periodHours: number;
+  enabled: boolean;
+} | null;
+
+export type RateLimitPolicyUpdate = {
+  limitValue: string;
+  windowSeconds: number;
+  enabled: boolean;
+};

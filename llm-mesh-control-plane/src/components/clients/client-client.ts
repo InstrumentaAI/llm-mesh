@@ -48,6 +48,32 @@ export function saveModelPermissions(
   });
 }
 
+export function saveBudgetPolicy(
+  clientId: string,
+  policy: { quota: string; periodHours: number; enabled: boolean } | null,
+) {
+  return request<GatewayClientDetails>(`/api/clients/${clientId}/budget-policy`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ policy }),
+  });
+}
+
+export function saveRateLimitPolicies(
+  clientId: string,
+  policies: {
+    limitValue: string;
+    windowSeconds: number;
+    enabled: boolean;
+  }[],
+) {
+  return request<GatewayClientDetails>(`/api/clients/${clientId}/rate-limits`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ policies }),
+  });
+}
+
 export function assignDeveloper(clientId: string, email: string) {
   return request<GatewayClientDetails>(`/api/clients/${clientId}/developers`, {
     method: "POST",

@@ -25,6 +25,7 @@ export function ClientManager({ canCreate, globalAdmin }: ClientManagerPropertie
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newApiKey, setNewApiKey] = useState<string | null>(null);
+  const [apiKeyCopied, setApiKeyCopied] = useState(false);
 
   const loadResources = useCallback(async () => {
     setLoading(true);
@@ -72,6 +73,7 @@ export function ClientManager({ canCreate, globalAdmin }: ClientManagerPropertie
             className="primary-action"
             type="button"
             onClick={() => {
+              setError(null);
               setCreating(true);
               setSelectedClient(null);
             }}
@@ -88,7 +90,28 @@ export function ClientManager({ canCreate, globalAdmin }: ClientManagerPropertie
             <p>It will not be displayed again.</p>
           </div>
           <code>{newApiKey}</code>
-          <button className="secondary-action" type="button" onClick={() => setNewApiKey(null)}>
+          <button
+            className="secondary-action"
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(newApiKey);
+                setApiKeyCopied(true);
+              } catch {
+                setError("Could not copy the API key. Copy it manually before dismissing this message.");
+              }
+            }}
+          >
+            {apiKeyCopied ? "Copied" : "Copy"}
+          </button>
+          <button
+            className="secondary-action"
+            type="button"
+            onClick={() => {
+              setNewApiKey(null);
+              setApiKeyCopied(false);
+            }}
+          >
             Dismiss
           </button>
         </section>
@@ -111,6 +134,7 @@ export function ClientManager({ canCreate, globalAdmin }: ClientManagerPropertie
       {creating ? (
         <ClientForm
           saving={saving}
+          error={error}
           onCancel={() => setCreating(false)}
           onSubmit={async (value) => {
             setSaving(true);
@@ -118,6 +142,7 @@ export function ClientManager({ canCreate, globalAdmin }: ClientManagerPropertie
             try {
               const created = await createClient(value);
               setNewApiKey(created.apiKey);
+              setApiKeyCopied(false);
               setCreating(false);
               await loadResources();
               await openClient(created.client);

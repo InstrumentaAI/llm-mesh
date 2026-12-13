@@ -13,6 +13,19 @@ export type ClientModelPermission = {
   effect: "allow" | "deny";
 };
 
+export type ClientBudgetPolicy = {
+  quota: string;
+  periodHours: number;
+  enabled: boolean;
+};
+
+export type ClientRateLimitPolicy = {
+  id: string;
+  limitValue: string;
+  windowSeconds: number;
+  enabled: boolean;
+};
+
 export type GatewayClient = {
   id: string;
   name: string;
@@ -29,4 +42,6 @@ export type GatewayClient = {
 export type GatewayClientDetails = GatewayClient & {
   developers: ClientDeveloper[];
   modelPermissions: ClientModelPermission[];
+  budgetPolicy: ClientBudgetPolicy | null;
+  rateLimitPolicies: ClientRateLimitPolicy[];
 };
