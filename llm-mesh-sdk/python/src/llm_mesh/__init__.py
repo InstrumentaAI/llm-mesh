@@ -2,7 +2,7 @@
 
 from llm_mesh.client import LLMMesh
 from llm_mesh.errors import LLMMeshError, QuotaExceeded, RateLimited, StreamError
-from llm_mesh.streaming import ChatCompletionStream
+from llm_mesh.streaming import ChatCompletionStream, ResponseStream
 
 __all__ = [
     "ChatCompletionStream",
@@ -10,5 +10,6 @@ __all__ = [
     "LLMMeshError",
     "QuotaExceeded",
     "RateLimited",
+    "ResponseStream",
     "StreamError",
 ]

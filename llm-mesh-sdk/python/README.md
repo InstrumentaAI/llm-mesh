@@ -46,9 +46,9 @@ The SDK provides direct methods for each llm-mesh API:
 
 ```python
 client.chat_completion(...)
-client.response(...)  # not yet available
+client.response(...)
 client.embedding(...)
-client.models()  # not yet available
+client.models()
 client.decision(...)
 ```
 
@@ -78,8 +78,31 @@ result = client.decision(
 )
 ```
 
-Streaming uses the same client and request method with `stream=True`. It returns an iterator
-that keeps the HTTP connection open until the stream completes or the caller closes it:
+Use the Responses API for buffered or streamed generation:
+
+```python
+response = client.response(
+    model="generation-default",
+    input="Explain this code",
+)
+
+for event in client.response(
+    model="generation-default",
+    input="Explain this code",
+    stream=True,
+):
+    print(event)
+```
+
+List the models currently available through the gateway:
+
+```python
+models = client.models()
+```
+
+Chat completions and Responses use the same client and request method with `stream=True`. They
+return an iterator that keeps the HTTP connection open until the stream completes or the caller
+closes it:
 
 ```python
 stream = client.chat_completion(
