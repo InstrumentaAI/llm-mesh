@@ -16,6 +16,7 @@ from llm_mesh.streaming import ChatCompletionStream
 DEFAULT_TIMEOUT = httpx.Timeout(600, connect=5)
 
 EmbeddingInput = str | Sequence[str] | Sequence[int] | Sequence[Sequence[int]]
+DecisionInput = str | Sequence[Any]
 
 
 class LLMMesh:
@@ -137,6 +138,34 @@ class LLMMesh:
             body["model_fallbacks"] = list(model_fallbacks)
 
         return _json(self._send("/v1/embeddings", body))
+
+    def decision(
+        self,
+        model: str,
+        input: DecisionInput,
+        questions: Sequence[dict[str, Any]],
+        *,
+        model_fallbacks: list[str] | None = None,
+        **params: Any,
+    ) -> dict[str, Any]:
+        """Answer structured questions through the gateway's Decisions API.
+
+        ``input`` is the content to evaluate and ``questions`` describes the decisions to make.
+        Additional Decision API parameters are sent unchanged. The gateway selects the provider
+        and enforces model permissions and client limits.
+        """
+        _validate_model_fallbacks(model_fallbacks)
+
+        body: dict[str, Any] = {
+            "model": model,
+            "input": input,
+            "questions": list(questions),
+            **params,
+        }
+        if model_fallbacks:
+            body["model_fallbacks"] = list(model_fallbacks)
+
+        return _json(self._send("/v1/decisions", body))
 
     def close(self) -> None:
         """Close the HTTP client, unless it was supplied by the caller."""
