@@ -31,12 +31,28 @@ AUTH_OIDC_ISSUER=https://identity.example.com
 AUTH_OIDC_CLIENT_ID=llm-mesh-control-plane
 AUTH_OIDC_CLIENT_SECRET=replace-with-the-oidc-client-secret
 CONTROL_PLANE_AUTHORIZED_EMAILS=admin@example.com,developer@example.com
+CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS=admin@example.com
 ```
 
 Register `http://localhost:3000/api/auth/callback/oidc` as the local callback URL with the
-OIDC provider. `CONTROL_PLANE_AUTHORIZED_EMAILS` is a comma-separated allowlist used until
-database-backed roles and permissions are introduced. Authentication fails closed when any
+OIDC provider. `CONTROL_PLANE_AUTHORIZED_EMAILS` controls which verified identities may sign in.
+On a user's first sign-in, the control plane creates a PostgreSQL user with the `viewer` role. An
+email listed in `CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS` receives the `admin` role instead. Bootstrap
+administrators must also appear in the authorized-email list. Existing database roles are never
+overwritten by these environment values. The bootstrap setting is optional and should be removed
+after the initial administrator has signed in successfully.
+
+The supported roles are `admin`, `developer`, and `viewer`. At most one identity can hold the
+`admin` role. Every active role may view providers, models, and gateway clients; only the
+administrator may create or update providers and models. Authentication fails closed when any
 required authentication setting is missing.
+
+Only the administrator may create or revoke gateway clients and assign developers to them. An
+assigned developer may change model permissions, the client-wide token quota, and client-wide
+request rate limits for that client, but cannot create clients or change developer assignments.
+Viewers cannot alter any resource. A developer must sign in once and hold the global `developer`
+role before the administrator can assign them to a client. Generated client API keys are returned
+once; only their SHA-256 hashes are stored in PostgreSQL.
 
 ## Boundaries
 

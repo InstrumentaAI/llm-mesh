@@ -2,14 +2,18 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
 import { WorkspaceShell } from "@/components/workspace-shell";
-import { authenticatedUser } from "@/server/authentication/service";
+import { controlPlaneAccess } from "@/server/authentication/service";
 
 export default async function WorkspaceLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const user = await authenticatedUser();
+  const access = await controlPlaneAccess();
 
-  if (!user) {
+  if (access.status === "unauthenticated") {
     redirect("/login");
   }
 
-  return <WorkspaceShell user={user}>{children}</WorkspaceShell>;
+  if (access.status === "disabled") {
+    redirect("/access-denied");
+  }
+
+  return <WorkspaceShell user={access.user}>{children}</WorkspaceShell>;
 }

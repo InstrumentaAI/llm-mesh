@@ -10,7 +10,11 @@ import { fetchModels } from "./model-client";
 import { ModelForm } from "./model-form";
 import { ModelTable } from "./model-table";
 
-export function ModelManager() {
+type ModelManagerProperties = {
+  canManage: boolean;
+};
+
+export function ModelManager({ canManage }: ModelManagerProperties) {
   const [models, setModels] = useState<Model[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,14 +63,16 @@ export function ModelManager() {
           <h1>Models</h1>
           <p>Manage provider models, catalog names, capabilities, and pricing.</p>
         </div>
-        <button
-          className="primary-action"
-          type="button"
-          onClick={openCreateForm}
-          disabled={loading || providers.length === 0}
-        >
-          Add model
-        </button>
+        {canManage ? (
+          <button
+            className="primary-action"
+            type="button"
+            onClick={openCreateForm}
+            disabled={loading || providers.length === 0}
+          >
+            Add model
+          </button>
+        ) : null}
       </header>
 
       <section className="resource-panel" aria-live="polite">
@@ -92,7 +98,7 @@ export function ModelManager() {
           </div>
         ) : null}
         {!loading && !error && models.length > 0 ? (
-          <ModelTable models={models} onEdit={openEditForm} />
+          <ModelTable models={models} onEdit={canManage ? openEditForm : undefined} />
         ) : null}
       </section>
 

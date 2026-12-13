@@ -1,16 +1,15 @@
 import { providerErrorResponse, requestJson } from "@/server/providers/http";
 import { createProvider, listProviders, providerResponse } from "@/server/providers/service";
 import { parseProviderCreate } from "@/server/providers/validation";
-import {
-  authenticatedUser,
-  authenticationRequiredResponse,
-} from "@/server/authentication/service";
+import { authorizeControlPlaneRequest } from "@/server/authentication/service";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  if (!(await authenticatedUser())) {
-    return authenticationRequiredResponse();
+  const authorization = await authorizeControlPlaneRequest();
+
+  if ("response" in authorization) {
+    return authorization.response;
   }
 
   try {
@@ -21,8 +20,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!(await authenticatedUser())) {
-    return authenticationRequiredResponse();
+  const authorization = await authorizeControlPlaneRequest("admin");
+
+  if ("response" in authorization) {
+    return authorization.response;
   }
 
   try {

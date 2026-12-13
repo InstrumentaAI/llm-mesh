@@ -2,15 +2,21 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 
 import { login } from "@/app/actions/authentication";
-import { authenticatedUser } from "@/server/authentication/service";
+import { controlPlaneAccess } from "@/server/authentication/service";
 
 type LoginPageProperties = {
   searchParams: Promise<{ error?: string; returnTo?: string }>;
 };
 
 export default async function LoginPage({ searchParams }: LoginPageProperties) {
-  if (await authenticatedUser()) {
+  const access = await controlPlaneAccess();
+
+  if (access.status === "authenticated") {
     redirect("/overview");
+  }
+
+  if (access.status === "disabled") {
+    redirect("/access-denied");
   }
 
   const { error, returnTo } = await searchParams;

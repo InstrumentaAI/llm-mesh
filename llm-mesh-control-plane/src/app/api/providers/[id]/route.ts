@@ -1,10 +1,7 @@
 import { providerErrorResponse, requestJson } from "@/server/providers/http";
 import { getProvider, providerResponse, updateProvider } from "@/server/providers/service";
 import { parseProviderId, parseProviderUpdate } from "@/server/providers/validation";
-import {
-  authenticatedUser,
-  authenticationRequiredResponse,
-} from "@/server/authentication/service";
+import { authorizeControlPlaneRequest } from "@/server/authentication/service";
 
 type ProviderRouteContext = {
   params: Promise<{ id: string }>;
@@ -13,8 +10,10 @@ type ProviderRouteContext = {
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, context: ProviderRouteContext) {
-  if (!(await authenticatedUser())) {
-    return authenticationRequiredResponse();
+  const authorization = await authorizeControlPlaneRequest();
+
+  if ("response" in authorization) {
+    return authorization.response;
   }
 
   try {
@@ -26,8 +25,10 @@ export async function GET(_request: Request, context: ProviderRouteContext) {
 }
 
 export async function PATCH(request: Request, context: ProviderRouteContext) {
-  if (!(await authenticatedUser())) {
-    return authenticationRequiredResponse();
+  const authorization = await authorizeControlPlaneRequest("admin");
+
+  if ("response" in authorization) {
+    return authorization.response;
   }
 
   try {

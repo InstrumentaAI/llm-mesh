@@ -1,10 +1,7 @@
 import { modelErrorResponse, requestJson } from "@/server/models/http";
 import { getModel, modelResponse, updateModel } from "@/server/models/service";
 import { parseModelId, parseModelUpdate } from "@/server/models/validation";
-import {
-  authenticatedUser,
-  authenticationRequiredResponse,
-} from "@/server/authentication/service";
+import { authorizeControlPlaneRequest } from "@/server/authentication/service";
 
 type ModelRouteContext = {
   params: Promise<{ id: string }>;
@@ -13,8 +10,10 @@ type ModelRouteContext = {
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, context: ModelRouteContext) {
-  if (!(await authenticatedUser())) {
-    return authenticationRequiredResponse();
+  const authorization = await authorizeControlPlaneRequest();
+
+  if ("response" in authorization) {
+    return authorization.response;
   }
 
   try {
@@ -26,8 +25,10 @@ export async function GET(_request: Request, context: ModelRouteContext) {
 }
 
 export async function PATCH(request: Request, context: ModelRouteContext) {
-  if (!(await authenticatedUser())) {
-    return authenticationRequiredResponse();
+  const authorization = await authorizeControlPlaneRequest("admin");
+
+  if ("response" in authorization) {
+    return authorization.response;
   }
 
   try {

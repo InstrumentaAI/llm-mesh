@@ -7,7 +7,7 @@ import { modelTypeLabel } from "@/model-types";
 
 type ModelTableProps = {
   models: Model[];
-  onEdit: (model: Model) => void;
+  onEdit?: (model: Model) => void;
 };
 
 type SortKey = "catalogName" | "providerName" | "createdAt" | "updatedAt";
@@ -97,7 +97,7 @@ export function ModelTable({ models, onEdit }: ModelTableProps) {
             <th>Status</th>
             {sortHeader("Created at", "createdAt")}
             {sortHeader("Updated at", "updatedAt")}
-            <th aria-label="Actions" />
+            {onEdit ? <th aria-label="Actions" /> : null}
           </tr>
         </thead>
         <tbody>
@@ -125,11 +125,13 @@ export function ModelTable({ models, onEdit }: ModelTableProps) {
                   {DATE_TIME_FORMAT.format(new Date(model.updatedAt))}
                 </time>
               </td>
-              <td className="table-action-cell">
-                <button className="table-action" type="button" onClick={() => onEdit(model)}>
-                  Edit
-                </button>
-              </td>
+              {onEdit ? (
+                <td className="table-action-cell">
+                  <button className="table-action" type="button" onClick={() => onEdit(model)}>
+                    Edit
+                  </button>
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
