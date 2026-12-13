@@ -1,10 +1,5 @@
-import { ResourcePlaceholder } from "@/components/resource-placeholder";
+import { OverviewDashboard } from "@/components/overview/overview-dashboard";
 
 export default function OverviewPage() {
-  return (
-    <ResourcePlaceholder
-      title="Overview"
-      description="Configuration health and recent administrative activity will appear here."
-    />
-  );
+  return <OverviewDashboard />;
 }
