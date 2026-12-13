@@ -15,6 +15,8 @@ from llm_mesh.streaming import ChatCompletionStream
 # should not.
 DEFAULT_TIMEOUT = httpx.Timeout(600, connect=5)
 
+EmbeddingInput = str | Sequence[str] | Sequence[int] | Sequence[Sequence[int]]
+
 
 class LLMMesh:
     """Client for one llm-mesh gateway, authenticated with one client API key.
@@ -101,8 +103,7 @@ class LLMMesh:
         With ``stream=True`` this returns a :class:`ChatCompletionStream` of chunks. An error the
         gateway returns before streaming starts is raised here, as for a buffered request.
         """
-        if model_fallbacks is not None and not isinstance(model_fallbacks, list):
-            raise TypeError("model_fallbacks must be a list of model names")
+        _validate_model_fallbacks(model_fallbacks)
 
         body: dict[str, Any] = {"model": model, "messages": list(messages), **params}
         if model_fallbacks:
@@ -113,6 +114,29 @@ class LLMMesh:
             return ChatCompletionStream(self._send("/v1/chat/completions", body, stream=True))
 
         return _json(self._send("/v1/chat/completions", body))
+
+    def embedding(
+        self,
+        model: str,
+        input: EmbeddingInput,
+        *,
+        model_fallbacks: list[str] | None = None,
+        **params: Any,
+    ) -> dict[str, Any]:
+        """Create embeddings through the gateway.
+
+        ``input`` may be one string, a batch of strings, one token array, or a batch of token
+        arrays. Additional keyword arguments, such as ``dimensions`` or ``encoding_format``, are
+        sent unchanged. The gateway selects the provider and enforces model permissions and
+        client limits.
+        """
+        _validate_model_fallbacks(model_fallbacks)
+
+        body: dict[str, Any] = {"model": model, "input": input, **params}
+        if model_fallbacks:
+            body["model_fallbacks"] = list(model_fallbacks)
+
+        return _json(self._send("/v1/embeddings", body))
 
     def close(self) -> None:
         """Close the HTTP client, unless it was supplied by the caller."""
@@ -158,3 +182,8 @@ def _json(response: httpx.Response) -> dict[str, Any]:
         raise LLMMeshError(
             "gateway response is not JSON", status_code=response.status_code
         ) from None
+
+
+def _validate_model_fallbacks(model_fallbacks: list[str] | None) -> None:
+    if model_fallbacks is not None and not isinstance(model_fallbacks, list):
+        raise TypeError("model_fallbacks must be a list of model names")

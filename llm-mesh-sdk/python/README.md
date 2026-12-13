@@ -47,9 +47,19 @@ The SDK provides direct methods for each llm-mesh API:
 ```python
 client.chat_completion(...)
 client.response(...)  # not yet available
-client.embedding(...)  # not yet available
+client.embedding(...)
 client.models()  # not yet available
 client.decision(...)  # not yet available
+```
+
+Create one embedding or a batch of embeddings with the same client:
+
+```python
+result = client.embedding(
+    model="embedding-default",
+    input=["First document", "Second document"],
+    model_fallbacks=["embedding-backup"],
+)
 ```
 
 Streaming uses the same client and request method with `stream=True`. It returns an iterator
