@@ -9,7 +9,7 @@ from typing import Any, Literal, overload
 import httpx
 
 from llm_mesh.errors import LLMMeshError, error_from_response
-from llm_mesh.streaming import ChatCompletionStream
+from llm_mesh.streaming import ChatCompletionStream, ResponseStream
 
 # Completions can take minutes, more so when the gateway works through fallbacks. Connecting
 # should not.
@@ -17,6 +17,7 @@ DEFAULT_TIMEOUT = httpx.Timeout(600, connect=5)
 
 EmbeddingInput = str | Sequence[str] | Sequence[int] | Sequence[Sequence[int]]
 DecisionInput = str | Sequence[Any]
+ResponseInput = str | Sequence[Any]
 
 
 class LLMMesh:
@@ -167,6 +168,65 @@ class LLMMesh:
 
         return _json(self._send("/v1/decisions", body))
 
+    @overload
+    def response(
+        self,
+        model: str,
+        input: ResponseInput,
+        *,
+        model_fallbacks: list[str] | None = None,
+        stream: Literal[False] = False,
+        **params: Any,
+    ) -> dict[str, Any]: ...
+
+    @overload
+    def response(
+        self,
+        model: str,
+        input: ResponseInput,
+        *,
+        model_fallbacks: list[str] | None = None,
+        stream: Literal[True],
+        **params: Any,
+    ) -> ResponseStream: ...
+
+    @overload
+    def response(
+        self,
+        model: str,
+        input: ResponseInput,
+        *,
+        model_fallbacks: list[str] | None = None,
+        stream: bool,
+        **params: Any,
+    ) -> dict[str, Any] | ResponseStream: ...
+
+    def response(
+        self,
+        model: str,
+        input: ResponseInput,
+        *,
+        model_fallbacks: list[str] | None = None,
+        stream: bool = False,
+        **params: Any,
+    ) -> dict[str, Any] | ResponseStream:
+        """Create a buffered or streaming response through the gateway."""
+        _validate_model_fallbacks(model_fallbacks)
+
+        body: dict[str, Any] = {"model": model, "input": input, **params}
+        if model_fallbacks:
+            body["model_fallbacks"] = list(model_fallbacks)
+
+        if stream:
+            body["stream"] = True
+            return ResponseStream(self._send("/v1/responses", body, stream=True))
+
+        return _json(self._send("/v1/responses", body))
+
+    def models(self) -> dict[str, Any]:
+        """List the models currently available to this gateway client."""
+        return _json(self._send("/v1/models", method="GET"))
+
     def close(self) -> None:
         """Close the HTTP client, unless it was supplied by the caller."""
         if self._owns_http_client:
@@ -183,16 +243,26 @@ class LLMMesh:
     ) -> None:
         self.close()
 
-    def _send(self, path: str, body: dict[str, Any], *, stream: bool = False) -> httpx.Response:
-        """POST ``body`` to the gateway and return the response, raising on an error status.
+    def _send(
+        self,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        method: str = "POST",
+        stream: bool = False,
+    ) -> httpx.Response:
+        """Send a gateway request and return the response, raising on an error status.
 
         With ``stream=True`` the body is left unread and the caller must close the response.
         """
+        request_arguments: dict[str, Any] = {
+            "headers": {"Authorization": f"Bearer {self._api_key}"}
+        }
+        if body is not None:
+            request_arguments["json"] = body
+
         request = self._http_client.build_request(
-            "POST",
-            f"{self._base_url}{path}",
-            json=body,
-            headers={"Authorization": f"Bearer {self._api_key}"},
+            method, f"{self._base_url}{path}", **request_arguments
         )
         response = self._http_client.send(request, stream=stream)
         if not response.is_success:

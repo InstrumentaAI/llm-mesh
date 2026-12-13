@@ -41,3 +41,35 @@ with LLMMesh(
 
 print(result["answers"])
 ```
+
+## Responses
+
+```python
+from llm_mesh import LLMMesh
+
+with LLMMesh(
+    api_key="llm-mesh-api-key",
+    base_url="http://localhost:8080",
+) as client:
+    response = client.response(
+        model="generation-default",
+        input="Explain why the sky is blue",
+    )
+
+print(response["output"])
+```
+
+## Models
+
+```python
+from llm_mesh import LLMMesh
+
+with LLMMesh(
+    api_key="llm-mesh-api-key",
+    base_url="http://localhost:8080",
+) as client:
+    models = client.models()
+
+for model in models["data"]:
+    print(model["id"])
+```
