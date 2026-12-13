@@ -1,7 +1,7 @@
 import { authorizeControlPlaneRequest } from "@/server/authentication/service";
 import { clientErrorResponse, requestJson } from "@/server/clients/http";
-import { transferClientOwnership } from "@/server/clients/service";
-import { parseClientId, parseUserId } from "@/server/clients/validation";
+import { assignClientDeveloper } from "@/server/clients/service";
+import { parseClientDeveloper, parseClientId } from "@/server/clients/validation";
 
 type ClientRouteContext = { params: Promise<{ id: string }> };
 
@@ -11,10 +11,9 @@ export async function POST(request: Request, context: ClientRouteContext) {
 
   try {
     const clientId = parseClientId((await context.params).id);
-    const body = (await requestJson(request)) as { userId?: unknown };
-    const nextOwnerId = parseUserId(body.userId);
+    const developer = parseClientDeveloper(await requestJson(request));
     return Response.json({
-      data: await transferClientOwnership(authorization.user, clientId, nextOwnerId),
+      data: await assignClientDeveloper(authorization.user, clientId, developer),
     });
   } catch (error) {
     return clientErrorResponse(error);

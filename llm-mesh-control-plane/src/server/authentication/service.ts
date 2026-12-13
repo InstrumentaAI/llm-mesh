@@ -37,7 +37,7 @@ export async function controlPlaneAccess(): Promise<ControlPlaneAccess> {
       email: identity.email.trim().toLowerCase(),
       name: identity.name ?? null,
     },
-    isBootstrapAdmin(identity.email) ? "admin" : "user",
+    isBootstrapAdmin(identity.email) ? "admin" : "viewer",
   );
 
   if (!user) {

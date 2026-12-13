@@ -1,5 +1,4 @@
 import type {
-  ClientMembershipRole,
   ClientType,
   GatewayClient,
   GatewayClientDetails,
@@ -49,29 +48,17 @@ export function saveModelPermissions(
   });
 }
 
-export function saveMember(
-  clientId: string,
-  email: string,
-  role: Exclude<ClientMembershipRole, "owner">,
-) {
-  return request<GatewayClientDetails>(`/api/clients/${clientId}/members`, {
+export function assignDeveloper(clientId: string, email: string) {
+  return request<GatewayClientDetails>(`/api/clients/${clientId}/developers`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, role }),
+    body: JSON.stringify({ email }),
   });
 }
 
-export function removeMember(clientId: string, userId: string) {
-  return request<GatewayClientDetails>(`/api/clients/${clientId}/members/${userId}`, {
+export function removeDeveloper(clientId: string, userId: string) {
+  return request<GatewayClientDetails>(`/api/clients/${clientId}/developers/${userId}`, {
     method: "DELETE",
-  });
-}
-
-export function transferOwnership(clientId: string, userId: string) {
-  return request<GatewayClientDetails>(`/api/clients/${clientId}/ownership`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId }),
   });
 }
 

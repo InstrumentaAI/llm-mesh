@@ -6,7 +6,7 @@ export default async function ClientsPage() {
 
   return (
     <ClientManager
-      canCreate={user?.role === "admin" || user?.role === "developer"}
+      canCreate={user?.role === "admin"}
       globalAdmin={user?.role === "admin"}
     />
   );

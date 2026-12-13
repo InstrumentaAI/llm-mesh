@@ -1,14 +1,10 @@
 export const CLIENT_TYPES = ["service", "user", "automation"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
 
-export const CLIENT_MEMBERSHIP_ROLES = ["owner", "developer", "viewer"] as const;
-export type ClientMembershipRole = (typeof CLIENT_MEMBERSHIP_ROLES)[number];
-
-export type ClientMembership = {
+export type ClientDeveloper = {
   userId: string;
   email: string;
   name: string | null;
-  role: ClientMembershipRole;
 };
 
 export type ClientModelPermission = {
@@ -27,10 +23,10 @@ export type GatewayClient = {
   revokedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  membershipRole: ClientMembershipRole | null;
+  canModify: boolean;
 };
 
 export type GatewayClientDetails = GatewayClient & {
-  members: ClientMembership[];
+  developers: ClientDeveloper[];
   modelPermissions: ClientModelPermission[];
 };

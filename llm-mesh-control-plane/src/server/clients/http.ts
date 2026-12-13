@@ -1,9 +1,9 @@
 import { authorizationDeniedResponse } from "@/server/authentication/service";
 
-import { ClientMembershipConflictError, ClientNameConflictError } from "./repository";
+import { ClientDeveloperConflictError, ClientNameConflictError } from "./repository";
 import {
   ClientAuthorizationError,
-  ClientMemberNotFoundError,
+  ClientDeveloperNotFoundError,
   ClientNotFoundError,
 } from "./service";
 import { ClientValidationError } from "./validation";
@@ -23,10 +23,10 @@ export function clientErrorResponse(error: unknown) {
   if (error instanceof ClientAuthorizationError) {
     return authorizationDeniedResponse(error.message);
   }
-  if (error instanceof ClientNotFoundError || error instanceof ClientMemberNotFoundError) {
+  if (error instanceof ClientNotFoundError || error instanceof ClientDeveloperNotFoundError) {
     return Response.json({ error: error.message }, { status: 404 });
   }
-  if (error instanceof ClientNameConflictError || error instanceof ClientMembershipConflictError) {
+  if (error instanceof ClientNameConflictError || error instanceof ClientDeveloperConflictError) {
     return Response.json({ error: error.message }, { status: 409 });
   }
 

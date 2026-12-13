@@ -1,4 +1,4 @@
-import type { ClientMembershipRole, ClientType } from "@/client-types";
+import type { ClientType } from "@/client-types";
 
 export type ClientCreate = {
   name: string;
@@ -7,9 +7,8 @@ export type ClientCreate = {
   expiresAt: Date | null;
 };
 
-export type ClientMembershipUpdate = {
+export type ClientDeveloperUpdate = {
   email: string;
-  role: Exclude<ClientMembershipRole, "owner">;
 };
 
 export type ModelPermissionUpdate = {

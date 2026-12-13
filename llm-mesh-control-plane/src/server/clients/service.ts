@@ -2,68 +2,59 @@ import type { GatewayClientDetails } from "@/client-types";
 import type { AuthenticatedUser } from "@/server/authentication/service";
 
 import {
-  assignInitialClientOwnerRecord,
-  deleteClientMembershipRecord,
+  assignClientDeveloperRecord,
+  deleteClientDeveloperRecord,
   findClientRecord,
   insertClientRecord,
-  listClientMembershipRecords,
+  listClientDeveloperRecords,
   listClientModelPermissionRecords,
   listClientRecords,
   replaceClientModelPermissionRecords,
   revokeClientRecord,
-  transferClientOwnershipRecord,
-  upsertClientMembershipRecord,
 } from "./repository";
-import type { ClientCreate, ClientMembershipUpdate, ModelPermissionUpdate } from "./types";
+import type { ClientCreate, ClientDeveloperUpdate, ModelPermissionUpdate } from "./types";
 
 export class ClientNotFoundError extends Error {}
 export class ClientAuthorizationError extends Error {}
-export class ClientMemberNotFoundError extends Error {}
+export class ClientDeveloperNotFoundError extends Error {}
 
 function globalAdmin(user: AuthenticatedUser): boolean {
   return user.role === "admin";
 }
 
 async function clientForUser(user: AuthenticatedUser, clientId: string) {
-  const client = await findClientRecord(clientId, user.id);
-
-  if (!client || (!globalAdmin(user) && !client.membershipRole)) {
-    throw new ClientNotFoundError("Client was not found");
-  }
-
+  const client = await findClientRecord(
+    clientId,
+    user.id,
+    globalAdmin(user),
+    user.role === "developer",
+  );
+  if (!client) throw new ClientNotFoundError("Client was not found");
   return client;
 }
 
-async function requireOwner(user: AuthenticatedUser, clientId: string) {
-  const client = await clientForUser(user, clientId);
-
-  if (!globalAdmin(user) && client.membershipRole !== "owner") {
-    throw new ClientAuthorizationError("Only the client owner can perform this operation");
+function requireAdmin(user: AuthenticatedUser) {
+  if (!globalAdmin(user)) {
+    throw new ClientAuthorizationError("Only the administrator can perform this operation");
   }
-
-  return client;
 }
 
 export function listClients(user: AuthenticatedUser) {
-  return listClientRecords(user.id, globalAdmin(user));
+  return listClientRecords(user.id, globalAdmin(user), user.role === "developer");
 }
 
 export async function createClient(user: AuthenticatedUser, configuration: ClientCreate) {
-  if (user.role !== "admin" && user.role !== "developer") {
-    throw new ClientAuthorizationError("Only administrators and developers can create clients");
-  }
-
-  return insertClientRecord(configuration, user.id);
+  requireAdmin(user);
+  return insertClientRecord(configuration);
 }
 
 export async function getClient(user: AuthenticatedUser, clientId: string) {
   const client = await clientForUser(user, clientId);
-  const [members, modelPermissions] = await Promise.all([
-    listClientMembershipRecords(clientId),
+  const [developers, modelPermissions] = await Promise.all([
+    listClientDeveloperRecords(clientId),
     listClientModelPermissionRecords(clientId),
   ]);
-
-  return { ...client, members, modelPermissions } satisfies GatewayClientDetails;
+  return { ...client, developers, modelPermissions } satisfies GatewayClientDetails;
 }
 
 export async function updateClientModelPermissions(
@@ -72,99 +63,48 @@ export async function updateClientModelPermissions(
   permissions: ModelPermissionUpdate[],
 ) {
   const client = await clientForUser(user, clientId);
-
-  if (
-    !globalAdmin(user) &&
-    client.membershipRole !== "owner" &&
-    client.membershipRole !== "developer"
-  ) {
+  if (!client.canModify) {
     throw new ClientAuthorizationError(
-      "Only client owners and developers can change model permissions",
+      "Only the administrator or an assigned developer can change model permissions",
     );
   }
-
   await replaceClientModelPermissionRecords(clientId, permissions);
   return getClient(user, clientId);
 }
 
-export async function addOrUpdateClientMember(
+export async function assignClientDeveloper(
   user: AuthenticatedUser,
   clientId: string,
-  membership: ClientMembershipUpdate,
+  developer: ClientDeveloperUpdate,
 ) {
-  await requireOwner(user, clientId);
-  const updated = await upsertClientMembershipRecord(
-    clientId,
-    user.issuer,
-    membership.email,
-    membership.role,
-  );
-
-  if (!updated) {
-    throw new ClientMemberNotFoundError(
-      "The user must sign in to the control plane before they can be added",
+  requireAdmin(user);
+  await clientForUser(user, clientId);
+  if (!(await assignClientDeveloperRecord(clientId, user.issuer, developer.email))) {
+    throw new ClientDeveloperNotFoundError(
+      "An active developer with this email must sign in before access can be assigned",
     );
   }
-
   return getClient(user, clientId);
 }
 
-export async function removeClientMember(
+export async function removeClientDeveloper(
   user: AuthenticatedUser,
   clientId: string,
-  memberUserId: string,
+  developerUserId: string,
 ) {
-  await requireOwner(user, clientId);
-
-  if (!(await deleteClientMembershipRecord(clientId, memberUserId))) {
-    throw new ClientAuthorizationError("The owner cannot be removed from the client");
+  requireAdmin(user);
+  await clientForUser(user, clientId);
+  if (!(await deleteClientDeveloperRecord(clientId, developerUserId))) {
+    throw new ClientDeveloperNotFoundError("Developer assignment was not found");
   }
-
-  return getClient(user, clientId);
-}
-
-export async function transferClientOwnership(
-  user: AuthenticatedUser,
-  clientId: string,
-  nextOwnerId: string,
-) {
-  const client = await requireOwner(user, clientId);
-  const members = await listClientMembershipRecords(clientId);
-  const owner = members.find((member) => member.role === "owner");
-
-  if (!owner) {
-    if (!globalAdmin(user)) {
-      throw new ClientMemberNotFoundError("Client owner was not found");
-    }
-
-    if (!(await assignInitialClientOwnerRecord(clientId, nextOwnerId))) {
-      throw new ClientMemberNotFoundError("The new owner must already be a client member");
-    }
-
-    return getClient(user, clientId);
-  }
-
-  if (!globalAdmin(user) && owner.userId !== user.id) {
-    throw new ClientAuthorizationError("Only the current owner can transfer ownership");
-  }
-
-  if (owner.userId === nextOwnerId) {
-    return getClient(user, clientId);
-  }
-
-  if (!(await transferClientOwnershipRecord(clientId, owner.userId, nextOwnerId))) {
-    throw new ClientMemberNotFoundError("The new owner must already be a client member");
-  }
-
   return getClient(user, clientId);
 }
 
 export async function revokeClient(user: AuthenticatedUser, clientId: string) {
-  await requireOwner(user, clientId);
-
+  requireAdmin(user);
+  await clientForUser(user, clientId);
   if (!(await revokeClientRecord(clientId))) {
     throw new ClientNotFoundError("Client was not found");
   }
-
   return getClient(user, clientId);
 }

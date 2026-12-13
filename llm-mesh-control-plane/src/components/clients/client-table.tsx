@@ -15,7 +15,7 @@ export function ClientTable({ clients, onSelect }: ClientTableProperties) {
           <tr>
             <th>Name</th>
             <th>Type</th>
-            <th>Membership</th>
+            <th>Access</th>
             <th>Status</th>
             <th aria-label="Actions" />
           </tr>
@@ -25,7 +25,7 @@ export function ClientTable({ clients, onSelect }: ClientTableProperties) {
             <tr key={client.id}>
               <td className="resource-name">{client.displayName || client.name}</td>
               <td>{client.clientType}</td>
-              <td>{client.membershipRole ?? "Global administrator"}</td>
+              <td>{client.canModify ? "Can modify" : "View only"}</td>
               <td>
                 <span className={`status-pill ${client.revokedAt ? "disabled" : "enabled"}`}>
                   {client.revokedAt ? "Revoked" : "Active"}

@@ -6,11 +6,10 @@ import type { GatewayClientDetails } from "@/client-types";
 import type { Model } from "@/model-types";
 
 import {
-  removeMember,
+  assignDeveloper,
+  removeDeveloper,
   revokeClient,
-  saveMember,
   saveModelPermissions,
-  transferOwnership,
 } from "./client-client";
 
 type ClientDetailProperties = {
@@ -23,7 +22,6 @@ type ClientDetailProperties = {
 
 export function ClientDetail({ client, models, globalAdmin, onChange, onClose }: ClientDetailProperties) {
   const [email, setEmail] = useState("");
-  const [memberRole, setMemberRole] = useState<"developer" | "viewer">("developer");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const initialEffects = useMemo(
@@ -31,8 +29,7 @@ export function ClientDetail({ client, models, globalAdmin, onChange, onClose }:
     [client.modelPermissions],
   );
   const [effects, setEffects] = useState(initialEffects);
-  const canOwn = globalAdmin || client.membershipRole === "owner";
-  const canManageModels = canOwn || client.membershipRole === "developer";
+  const canManageModels = client.canModify;
 
   async function operation(action: () => Promise<GatewayClientDetails>) {
     setSaving(true);
@@ -60,34 +57,30 @@ export function ClientDetail({ client, models, globalAdmin, onChange, onClose }:
 
       <div className="client-detail-grid">
         <div>
-          <h3>Members</h3>
+          <h3>Assigned developers</h3>
           <ul className="client-member-list">
-            {client.members.map((member) => (
-              <li key={member.userId}>
-                <span>{member.name || member.email}<small>{member.role}</small></span>
-                {canOwn && member.role !== "owner" ? (
+            {client.developers.map((developer) => (
+              <li key={developer.userId}>
+                <span>{developer.name || developer.email}<small>developer</small></span>
+                {globalAdmin ? (
                   <span className="inline-actions">
-                    <button type="button" className="table-action" onClick={() => void operation(() => transferOwnership(client.id, member.userId))}>Make owner</button>
-                    <button type="button" className="table-action" onClick={() => void operation(() => removeMember(client.id, member.userId))}>Remove</button>
+                    <button type="button" className="table-action" onClick={() => void operation(() => removeDeveloper(client.id, developer.userId))}>Remove</button>
                   </span>
                 ) : null}
               </li>
             ))}
           </ul>
-          {canOwn ? (
+          {client.developers.length === 0 ? <p>No developers assigned.</p> : null}
+          {globalAdmin ? (
             <form
               className="inline-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                void operation(() => saveMember(client.id, email, memberRole)).then(() => setEmail(""));
+                void operation(() => assignDeveloper(client.id, email)).then(() => setEmail(""));
               }}
             >
-              <input type="email" placeholder="Member email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-              <select value={memberRole} onChange={(event) => setMemberRole(event.target.value as "developer" | "viewer")}>
-                <option value="developer">Developer</option>
-                <option value="viewer">Viewer</option>
-              </select>
-              <button className="secondary-action" type="submit" disabled={saving}>Add member</button>
+              <input type="email" placeholder="Developer email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <button className="secondary-action" type="submit" disabled={saving}>Assign developer</button>
             </form>
           ) : null}
         </div>
@@ -132,7 +125,7 @@ export function ClientDetail({ client, models, globalAdmin, onChange, onClose }:
         </div>
       </div>
 
-      {canOwn && !client.revokedAt ? (
+      {globalAdmin && !client.revokedAt ? (
         <div className="danger-zone">
           <div><h3>Revoke client</h3><p>This immediately prevents its API key from authenticating after gateway configuration reload.</p></div>
           <button className="secondary-action" type="button" disabled={saving} onClick={() => void operation(() => revokeClient(client.id))}>Revoke client</button>

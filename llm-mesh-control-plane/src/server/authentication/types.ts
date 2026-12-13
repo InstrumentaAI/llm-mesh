@@ -1,4 +1,4 @@
-export const CONTROL_PLANE_ROLES = ["admin", "developer", "user"] as const;
+export const CONTROL_PLANE_ROLES = ["admin", "developer", "viewer"] as const;
 
 export type ControlPlaneRole = (typeof CONTROL_PLANE_ROLES)[number];
 

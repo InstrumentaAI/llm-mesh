@@ -65,7 +65,7 @@ export function ClientManager({ canCreate, globalAdmin }: ClientManagerPropertie
         <div>
           <p className="eyebrow">LLM Mesh</p>
           <h1>Clients</h1>
-          <p>Manage shared gateway credentials, members, and model permissions.</p>
+          <p>Manage shared gateway credentials, developer access, and model permissions.</p>
         </div>
         {canCreate ? (
           <button

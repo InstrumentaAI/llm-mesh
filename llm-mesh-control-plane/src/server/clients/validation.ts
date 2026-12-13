@@ -1,6 +1,6 @@
-import { CLIENT_MEMBERSHIP_ROLES, CLIENT_TYPES } from "@/client-types";
+import { CLIENT_TYPES } from "@/client-types";
 
-import type { ClientCreate, ClientMembershipUpdate, ModelPermissionUpdate } from "./types";
+import type { ClientCreate, ClientDeveloperUpdate, ModelPermissionUpdate } from "./types";
 
 export class ClientValidationError extends Error {}
 
@@ -71,7 +71,7 @@ export function parseClientCreate(value: unknown): ClientCreate {
   };
 }
 
-export function parseClientMembership(value: unknown): ClientMembershipUpdate {
+export function parseClientDeveloper(value: unknown): ClientDeveloperUpdate {
   const input = object(value);
   const email = text(input.email, "email").toLowerCase();
 
@@ -79,15 +79,7 @@ export function parseClientMembership(value: unknown): ClientMembershipUpdate {
     throw new ClientValidationError("email must be valid");
   }
 
-  if (
-    typeof input.role !== "string" ||
-    !CLIENT_MEMBERSHIP_ROLES.includes(input.role as never) ||
-    input.role === "owner"
-  ) {
-    throw new ClientValidationError("role must be developer or viewer");
-  }
-
-  return { email, role: input.role as ClientMembershipUpdate["role"] };
+  return { email };
 }
 
 export function parseModelPermissions(value: unknown): ModelPermissionUpdate[] {
