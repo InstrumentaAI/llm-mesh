@@ -1,0 +1,6 @@
+apiVersion: v2
+name: llm-mesh-control-plane
+description: Helm chart for the LLM Mesh control plane
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
