@@ -106,17 +106,23 @@ The gateway listens on `0.0.0.0:8080`.
 
 ## Local end-to-end testing
 
-The supported local environment runs PostgreSQL and Redis with Docker and deploys the gateway to
-Minikube. From the repository root:
+The supported local environment runs PostgreSQL and Redis with Docker and deploys the gateway and
+control plane to Minikube. From the repository root:
 
 ```sh
 ./gateway-up
+```
+
+Create a gateway client and grant its model permissions in the control plane, then copy the
+one-time API key into `LLM_MESH_CLIENT_API_KEY` and run:
+
+```sh
 ./deployment/local/smoke-test.sh
 ./gateway-down
 ```
 
 The smoke test sends real buffered and streaming Chat Completions requests to the configured
-provider and may incur cost.
+provider and may incur cost. The gateway can take up to 30 seconds to load a newly created client.
 
 See the repository [local testing guide](../README.md#local-testing) for prerequisites, `.env`
 configuration, Minikube access, and cleanup options.

@@ -39,8 +39,9 @@ configuration flow.
 
 ## Local testing
 
-The supported local environment uses Docker for PostgreSQL and Redis, and Minikube for the
-gateway.
+The supported local environment uses Docker for PostgreSQL and Redis, and Minikube for the gateway
+and control plane. An OIDC provider, such as a local Keycloak instance, remains an external
+dependency.
 
 ### Prerequisites
 
@@ -55,31 +56,64 @@ cargo install sqlx-cli \
   --locked
 ```
 
-### Start the gateway
+### Start LLM Mesh
 
-Generate a local client key:
+Generate a random control-plane session secret:
 
 ```sh
-openssl rand -hex 32
+openssl rand -base64 32
 ```
+
+This value is only used to protect control-plane sessions. Gateway API keys are created by the
+control plane and are not generated manually.
 
 Create a repository-root `.env` file. It is ignored by Git.
 
 ```sh
 OPENAI_API_KEY='<provider-api-key>'
 OPENAI_MODEL='<chat-completions-compatible-model>'
-LLM_MESH_CLIENT_API_KEY='<generated-local-client-key>'
+AUTH_SECRET='<generated-session-secret>'
+AUTH_OIDC_ISSUER='<oidc-issuer-reachable-from-the-browser-and-minikube>'
+AUTH_OIDC_CLIENT_ID='llm-mesh-control-plane'
+AUTH_OIDC_CLIENT_SECRET='<oidc-client-secret>'
+CONTROL_PLANE_AUTHORIZED_EMAILS='admin@example.com'
+CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS='admin@example.com'
 ```
 
-Start the environment and send one buffered and one streaming request:
+Register the control-plane callback URL with the OIDC provider. For the default Minikube setup it
+is `http://<minikube-ip>:30081/api/auth/callback/oidc`. The OIDC issuer must be reachable from both
+the browser and the Minikube pod.
+
+Build and start the complete environment:
 
 ```sh
 ./gateway-up
+```
+
+Open the control plane:
+
+```sh
+minikube service llm-mesh-control-plane \
+  --profile llm-mesh \
+  --namespace llm-mesh
+```
+
+Sign in and create a gateway client, grant it access to `local-openai/<OPENAI_MODEL>`, and copy the
+API key from the one-time display. Add the copied key to the repository-root `.env` file:
+
+```sh
+LLM_MESH_CLIENT_API_KEY='<copied-control-plane-api-key>'
+```
+
+The gateway refreshes configuration every 30 seconds. After the new client and permissions are
+loaded, send one buffered and one streaming request:
+
+```sh
 ./deployment/local/smoke-test.sh
 ```
 
-The smoke test calls the configured provider and may incur cost. If port `5432` is already in
-use, add `POSTGRES_PORT=5433` to `.env` before running `./gateway-up`.
+The smoke test calls the configured provider and may incur cost. If port `5432` is already in use,
+add `POSTGRES_PORT=5433` to `.env` before running `./gateway-up`.
 
 If the Minikube node IP is not reachable, expose the service in another terminal:
 
@@ -129,7 +163,7 @@ llm-mesh/
 ├── llm-mesh-sdk/python/       # Python SDK
 ├── test-suite/                # Future cross-component test suite
 ├── compose.yaml               # Local PostgreSQL and Redis services
-├── gateway-up                 # Start the local gateway environment
+├── gateway-up                 # Start the complete local environment
 └── gateway-down               # Stop the local gateway environment
 ```
 

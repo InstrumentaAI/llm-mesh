@@ -30,6 +30,13 @@ hold the global administrator role.
 
 ## Local testing
 
+To run the complete LLM Mesh environment, use `./gateway-up` from the repository root. It builds
+and deploys both the gateway and control plane to Minikube. The root
+[local testing guide](../README.md#local-testing) describes the required OIDC settings and how to
+create a gateway client for the smoke test.
+
+The steps below run only the control plane in development mode.
+
 Use Node.js 24 and pnpm `11.25.0`, matching CI.
 
 ```sh
@@ -65,6 +72,9 @@ Generate `AUTH_SECRET` with:
 ```sh
 openssl rand -base64 32
 ```
+
+`AUTH_SECRET` protects control-plane sessions. It is unrelated to gateway API keys, which the
+control plane generates and displays once when an administrator creates a gateway client.
 
 Register this callback with the local OIDC provider:
 

@@ -6,7 +6,7 @@ set -Eeuo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 local_environment_file="${repository_root}/.env"
 
-# Local testing only: reuse the credentials used by gateway-up.
+# Local testing only: load the API key copied when the control plane creates a client.
 if [ -f "$local_environment_file" ]; then
   set -a
   # shellcheck source=/dev/null
