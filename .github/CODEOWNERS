@@ -1,0 +1,5 @@
+# Require repository-wide review from the project owner.
+* @asingh9530
+
+# Keep ownership rules protected by the same reviewer requirement.
+/.github/CODEOWNERS @asingh9530
