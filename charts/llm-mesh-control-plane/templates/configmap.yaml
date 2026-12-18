@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "llm-mesh-control-plane.fullname" . }}
+  labels:
+    {{- include "llm-mesh-control-plane.labels" . | nindent 4 }}
+data:
+  AUTH_TRUST_HOST: {{ .Values.config.authTrustHost | quote }}

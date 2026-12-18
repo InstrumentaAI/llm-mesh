@@ -1,0 +1,4 @@
+1. Forward the control-plane service locally:
+  kubectl port-forward service/{{ include "llm-mesh-control-plane.fullname" . }} 3000:{{ .Values.service.port }}
+
+2. Open http://127.0.0.1:3000 in a browser.
