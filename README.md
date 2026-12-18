@@ -1,77 +1,52 @@
 <h1>
-  <img src="docs/assets/llm-mesh-icon.png" alt="llm-mesh gateway icon" width="56" valign="middle">
-  llm-mesh
+  <img src="docs/assets/llm-mesh-icon.png" alt="LLM Mesh icon" width="56" valign="middle">
+  LLM Mesh
 </h1>
 
-An LLM gateway that sits between applications and LLM providers, handling routing, authentication, observability, retries, quotas, caching, and governance.
+LLM Mesh is an open-source LLM gateway and control plane. Applications call one authenticated
+data-plane API while operators manage providers, models, clients, permissions, quotas, and rate
+limits through a separate administrative application.
 
-## Architecture
+## Current V1 capabilities
 
-llm-mesh is a lightweight, high-performance LLM gateway that provides a unified OpenAI-compatible interface to multiple LLM providers (OpenAI, Anthropic, Bedrock, Gemini, etc.):
+- OpenAI-compatible Chat Completions, Responses, Embeddings, and Models APIs
+- OpenAI-compatible Decisions API support
+- Buffered and Server-Sent Events (SSE) responses
+- API-key authentication for gateway clients
+- PostgreSQL-backed providers, model catalog, client credentials, and permissions
+- Sequential caller-supplied model fallbacks
+- Client-level token quotas and fixed-window request rate limits backed by Redis
+- Runtime configuration reloads without restarting the gateway
+- OIDC-authenticated control plane with administrator, developer, and viewer roles
+- Container and Helm deployment definitions for the gateway, control plane, and migrations
 
-- **Model Routing** - Model aliasing and dynamic routing
-- **Authentication** - API key management
-- **Rate Limiting** - Request throttling per API key
-- **Budget Tracking** - Cost calculation and budget enforcement (soft/hard limits)
-- **Cost Tracking** - Real-time per-request cost monitoring
-- **Caching** - Response caching with Redis
-- **Provider Fallback** - Automatic failover between providers
-- **Retry Logic** - Exponential backoff for transient failures
-- **Audit Events** - Structured audit logs with cost and budget snapshots
-- **Observability** - Vendor-agnostic metrics, structured logging, tracing, and audit events
-- **Streaming** - SSE support for token streaming
+OpenAI is currently the only implemented provider adapter. See the
+[gateway limitations](./llm-mesh-gateway/README.md#current-v1-limitations) for the remaining V1
+boundaries.
 
 ## Components
 
-### llm-mesh-gateway
-Core gateway service built with Rust and Axum. Handles routing, middleware, budget tracking, and native provider integrations.
+| Component | Purpose |
+| --- | --- |
+| [Gateway](./llm-mesh-gateway/README.md) | Rust and Axum data plane for authentication, policy enforcement, routing, provider calls, streaming, and usage limits |
+| [Control plane](./llm-mesh-control-plane/README.md) | TypeScript and Next.js administrative application that manages PostgreSQL configuration |
+| [Python SDK](./llm-mesh-sdk/python/README.md) | Thin client for all gateway V1 APIs and streaming |
+| [PostgreSQL schema](./database/postgres/README.md) | Shared durable contract consumed by the gateway and control plane |
+| [Helm charts](./charts) | Kubernetes deployment definitions for migrations, the gateway, and the control plane |
 
-[Read more →](./llm-mesh-gateway/README.md)
-
-### llm-mesh-control-plane
-Administrative application built with TypeScript and Next.js. Manages the PostgreSQL configuration consumed by the gateway.
-
-[Read more →](./llm-mesh-control-plane/README.md)
-
-### llm-mesh-sdk
-Client SDKs in multiple languages for interacting with the llm-mesh gateway. Python support is currently being developed.
-
-[Read more →](./llm-mesh-sdk/README.md)
-
-### test-suite
-Comprehensive integration, E2E, and performance tests.
-
-[Read more →](./test-suite/README.md)
-
-## Repository Structure
-
-```
-llm-mesh/
-├── llm-mesh-gateway/       # Core gateway service
-├── llm-mesh-control-plane/ # Administrative control plane
-├── llm-mesh-sdk/           # Client SDKs
-│   ├── python/             # Python SDK
-│   ├── typescript/         # TypeScript SDK (future)
-│   └── go/                 # Go SDK (future)
-├── test-suite/             # Integration & E2E tests
-├── docs/                   # Documentation
-│   ├── rfc/                # Architecture RFCs
-│   ├── architecture.md
-│   ├── deployment.md
-│   └── api-reference.md
-├── scripts/                # Utility scripts
-├── .github/workflows/      # CI/CD pipelines
-└── docker-compose.yml      # Local development stack
-```
+Read the [architecture overview](./docs/architecture.md) for the complete request and
+configuration flow.
 
 ## Local testing
 
+The supported local environment uses Docker for PostgreSQL and Redis, and Minikube for the gateway
+and control plane. An OIDC provider, such as a local Keycloak instance, remains an external
+dependency.
+
 ### Prerequisites
 
-Install Docker, Minikube, Helm, `kubectl`, the SQLx CLI, OpenSSL, and `curl`.
-Docker must be running before starting the gateway.
-
-Install the SQLx CLI with the version used by the gateway:
+Install Docker, Minikube, Helm, `kubectl`, `curl`, and SQLx CLI `0.8.6`. Docker must be
+running.
 
 ```sh
 cargo install sqlx-cli \
@@ -81,58 +56,73 @@ cargo install sqlx-cli \
   --locked
 ```
 
-### Start the gateway
+### Start LLM Mesh
 
-Generate a local caller credential once:
-
-```sh
-openssl rand -hex 32
-```
-
-Create `.env` in the repository root using the generated value. This file is
-ignored by Git and is loaded automatically by the local scripts:
+Create a repository-root `.env` file. It is ignored by Git.
 
 ```sh
+AUTH_OIDC_ISSUER='<oidc-issuer-reachable-from-the-browser-and-minikube>'
+AUTH_OIDC_CLIENT_ID='llm-mesh-control-plane'
+AUTH_OIDC_CLIENT_SECRET='<oidc-client-secret>'
+CONTROL_PLANE_AUTHORIZED_EMAILS='admin@example.com'
+CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS='admin@example.com'
+
+# Optional until an OpenAI provider references it in the control plane.
 OPENAI_API_KEY='<provider-api-key>'
-OPENAI_MODEL='<chat-completions-compatible-model>'
-LLM_MESH_CLIENT_API_KEY='<generated-local-client-key>'
 ```
 
-Start the complete local environment:
+`gateway-up` uses a fixed local-only session secret. It does not generate gateway keys or insert
+providers, models, clients, permissions, quotas, or rate limits.
+
+Raw provider credentials remain deployment inputs because the control plane stores only their
+environment-variable reference. If a credential is added to `.env` after startup, rerun
+`./gateway-up` to update the gateway runtime Secret.
+
+Register the control-plane callback URL with the OIDC provider. For the default Minikube setup it
+is `http://<minikube-ip>:30081/api/auth/callback/oidc`. The OIDC issuer must be reachable from both
+the browser and the Minikube pod.
+
+Build and start the complete environment:
 
 ```sh
 ./gateway-up
 ```
 
-This starts PostgreSQL and Redis, applies migrations, configures the local test
-client and model, creates the Kubernetes runtime Secret, and deploys the
-gateway to Minikube. Only the SHA-256 hash of `LLM_MESH_CLIENT_API_KEY` is stored
-in PostgreSQL.
-
-Each build is deployed with an image-ID-based tag so Minikube cannot reuse an
-older image with the same `dev` tag.
-
-If another PostgreSQL server already listens on port 5432, such as Postgres.app
-or a Homebrew service, migrations connect to it instead of the local container
-and fail with `role "llm_mesh" does not exist`. Set a free port in `.env`:
+Open the control plane:
 
 ```sh
-POSTGRES_PORT=5433
+minikube service llm-mesh-control-plane \
+  --profile llm-mesh \
+  --namespace llm-mesh
 ```
 
-### Send real requests
+Sign in and use the control plane to create:
 
-Run the manual smoke test:
+1. A provider whose credential reference matches an environment variable such as
+   `OPENAI_API_KEY`.
+2. A model attached to that provider.
+3. A gateway client with permission to use the model.
+4. Any optional quota or rate-limit policy.
+
+Copy the API key from the one-time display. Add the copied key and model catalog name to the
+repository-root `.env` file:
+
+```sh
+LLM_MESH_CLIENT_API_KEY='<copied-control-plane-api-key>'
+LLM_MESH_MODEL='<provider-name>/<model-name>'
+```
+
+The gateway refreshes configuration every 30 seconds. After the new client and permissions are
+loaded, send one buffered and one streaming request:
 
 ```sh
 ./deployment/local/smoke-test.sh
 ```
 
-The smoke test sends one buffered and one streaming request to the configured
-provider and may incur cost.
+The smoke test calls the configured provider and may incur cost. If port `5432` is already in use,
+add `POSTGRES_PORT=5433` to `.env` before running `./gateway-up`.
 
-If the Minikube node IP is not reachable from the host, expose the service in a
-separate terminal:
+If the Minikube node IP is not reachable, expose the service in another terminal:
 
 ```sh
 minikube service llm-mesh-gateway \
@@ -141,38 +131,49 @@ minikube service llm-mesh-gateway \
   --url
 ```
 
-Keep that command running and pass its displayed URL to the smoke test:
+Then pass the displayed URL to the smoke test:
 
 ```sh
 GATEWAY_URL='<displayed-url>' ./deployment/local/smoke-test.sh
 ```
 
-Set `OPENAI_BASE_URL` before running `./gateway-up` only when testing against a
-compatible custom endpoint.
-
-### Stop the environment
+Stop the local environment with:
 
 ```sh
 ./gateway-down
 ```
 
-This uninstalls the gateway Helm release, stops the Minikube profile, and
-removes the PostgreSQL and Redis containers. Redis Cluster state is discarded;
-PostgreSQL data is kept. Pass `--volumes` to also delete the PostgreSQL data
-volume, and `--delete-cluster` to delete the Minikube profile instead of
-stopping it.
-
-## Development
-
-(Coming soon)
+Pass `--volumes` to remove PostgreSQL data, or `--delete-cluster` to delete the Minikube profile.
 
 ## Documentation
 
-- [Architecture Overview](./docs/architecture.md)
-- [API Reference](./docs/api-reference.md)
-- [Deployment Guide](./docs/deployment.md)
-- [RFCs](./docs/rfc/README.md)
+- [Documentation index](./docs/README.md)
+- [Architecture](./docs/architecture.md)
+- [API reference](./docs/api-reference.md)
+- [Deployment guide](./docs/deployment.md)
+- [Documentation versioning](./docs/documentation-versioning.md)
+- [RFC index](./docs/rfc/README.md)
+
+Documentation is versioned with the code. Select `main`, a `release/*` branch, or a version tag in
+GitHub to read the matching documentation.
+
+## Repository structure
+
+```text
+llm-mesh/
+├── charts/                    # Helm charts
+├── database/postgres/         # SQLx migrations and migration image
+├── deployment/local/          # Local setup and smoke-test scripts
+├── docs/                      # Current documentation and RFCs
+├── llm-mesh-control-plane/    # Administrative application
+├── llm-mesh-gateway/          # Rust data plane
+├── llm-mesh-sdk/python/       # Python SDK
+├── test-suite/                # Future cross-component test suite
+├── compose.yaml               # Local PostgreSQL and Redis services
+├── gateway-up                 # Start the complete local environment
+└── gateway-down               # Stop the local gateway environment
+```
 
 ## License
 
-(TBD)
+LLM Mesh is available under the [MIT License](./LICENSE).

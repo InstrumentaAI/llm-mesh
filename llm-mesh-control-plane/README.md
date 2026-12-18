@@ -1,62 +1,135 @@
 # LLM Mesh Control Plane
 
-The control plane is the administrative interface for managing LLM Mesh configuration. It is a separate TypeScript application that writes configuration to PostgreSQL. The Rust gateway remains the data plane and consumes that configuration.
+The control plane is the administrative application for LLM Mesh. It authenticates individual
+people through OIDC and writes validated gateway configuration to PostgreSQL. The Rust gateway is a
+separate data plane that consumes that configuration.
+
+## Current capabilities
+
+- OIDC login with verified-email allowlisting
+- Administrator, developer, and viewer roles
+- Provider and model catalog management
+- Gateway client creation and one-time API-key display
+- Developer assignment to gateway clients
+- Client-model permissions
+- Client-wide token quotas and request-rate limits
+- Overview of configured resources
+
+Control-plane users represent people. Gateway clients represent applications or teams and use
+separate API keys when calling the gateway.
+
+## Roles
+
+- `admin`: the single global administrator; creates and updates providers, models, gateway clients,
+  and developer assignments.
+- `developer`: updates model permissions and client-wide limits for assigned gateway clients.
+- `viewer`: can view configuration but cannot alter resources.
+
+Every authorized identity may view providers, models, and clients. At most one active identity can
+hold the global administrator role.
 
 ## Local testing
 
-The current control-plane UI requires Node.js 20.9 or newer and pnpm 11.x.
-Install Node.js using the installer or version manager documented on the
-[official Node.js download page](https://nodejs.org/en/download), then verify the installation:
+To run the complete LLM Mesh environment, use `./gateway-up` from the repository root. It builds
+and deploys both the gateway and control plane to Minikube. The root
+[local testing guide](../README.md#local-testing) describes the required OIDC settings and how to
+create a gateway client for the smoke test.
+
+The steps below run only the control plane in development mode.
+
+Use Node.js 24 and pnpm `11.25.0`, matching CI.
 
 ```sh
 node --version
+corepack enable
+corepack prepare pnpm@11.25.0 --activate
+pnpm --version
 ```
 
-Install dependencies and start the development server:
+Start PostgreSQL and apply the shared schema from the repository root:
 
 ```sh
-pnpm install
-pnpm dev
+docker compose up -d --wait postgres
+export DATABASE_URL='postgres://llm_mesh:llm_mesh_local@localhost:5432/llm_mesh'
+./deployment/local/postgres/migrate.sh
 ```
 
-Open `http://localhost:3000`. The health endpoint is available at `GET /api/health`.
-
-Database-backed functionality will require `.env.local` with the PostgreSQL connection string:
+Create `llm-mesh-control-plane/.env.local`:
 
 ```sh
-DATABASE_URL=postgres://llm_mesh:llm_mesh@localhost:5432/llm_mesh
-AUTH_SECRET=replace-with-a-random-secret
+DATABASE_URL=postgres://llm_mesh:llm_mesh_local@localhost:5432/llm_mesh
+AUTH_SECRET=<random-session-secret>
 AUTH_TRUST_HOST=true
-AUTH_OIDC_ISSUER=https://identity.example.com
+AUTH_OIDC_ISSUER=http://localhost:8180/realms/llm-mesh
 AUTH_OIDC_CLIENT_ID=llm-mesh-control-plane
-AUTH_OIDC_CLIENT_SECRET=replace-with-the-oidc-client-secret
+AUTH_OIDC_CLIENT_SECRET=<oidc-client-secret>
 CONTROL_PLANE_AUTHORIZED_EMAILS=admin@example.com,developer@example.com
 CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS=admin@example.com
 ```
 
-Register `http://localhost:3000/api/auth/callback/oidc` as the local callback URL with the
-OIDC provider. `CONTROL_PLANE_AUTHORIZED_EMAILS` controls which verified identities may sign in.
-On a user's first sign-in, the control plane creates a PostgreSQL user with the `viewer` role. An
-email listed in `CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS` receives the `admin` role instead. Bootstrap
-administrators must also appear in the authorized-email list. Existing database roles are never
-overwritten by these environment values. The bootstrap setting is optional and should be removed
-after the initial administrator has signed in successfully.
+Generate `AUTH_SECRET` with:
 
-The supported roles are `admin`, `developer`, and `viewer`. At most one identity can hold the
-`admin` role. Every active role may view providers, models, and gateway clients; only the
-administrator may create or update providers and models. Authentication fails closed when any
-required authentication setting is missing.
+```sh
+openssl rand -base64 32
+```
 
-Only the administrator may create or revoke gateway clients and assign developers to them. An
-assigned developer may change model permissions, the client-wide token quota, and client-wide
-request rate limits for that client, but cannot create clients or change developer assignments.
-Viewers cannot alter any resource. A developer must sign in once and hold the global `developer`
-role before the administrator can assign them to a client. Generated client API keys are returned
-once; only their SHA-256 hashes are stored in PostgreSQL.
+`AUTH_SECRET` protects control-plane sessions. It is unrelated to gateway API keys, which the
+control plane generates and displays once when an administrator creates a gateway client.
+
+Register this callback with the local OIDC provider:
+
+```text
+http://localhost:3000/api/auth/callback/oidc
+```
+
+Install dependencies and start the application:
+
+```sh
+cd llm-mesh-control-plane
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open `http://localhost:3000`.
+
+`CONTROL_PLANE_AUTHORIZED_EMAILS` controls which verified OIDC identities may sign in. On first
+sign-in, an authorized user is created with the `viewer` role unless their email appears in
+`CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS`. Bootstrap administrators must also be authorized. Remove
+the bootstrap setting after the initial administrator signs in; existing database roles are never
+overwritten by environment values.
+
+Do not commit `.env.local`. It is ignored by Git.
+
+## Health endpoints
+
+| Path | Purpose |
+| --- | --- |
+| `/api/health` | Process liveness |
+| `/api/ready` | Required authentication configuration and PostgreSQL readiness |
+
+Both endpoints are public so Kubernetes can probe them without an OIDC session.
+
+## Development checks
+
+```sh
+pnpm typecheck
+pnpm build
+```
+
+## Deployment
+
+The control plane has a standalone-output Dockerfile and a Helm chart under
+[`charts/llm-mesh-control-plane`](../charts/llm-mesh-control-plane). Apply PostgreSQL migrations
+before installing or upgrading it.
+
+See the [deployment guide](../docs/deployment.md) for the image build, runtime Secret, OIDC
+callback, migration Job, and Helm commands.
 
 ## Boundaries
 
-- UI pages and API route handlers use the same server services.
-- Only server-side modules connect to PostgreSQL.
-- PostgreSQL migrations remain under `../database/postgres/migrations`.
-- The control plane does not import gateway implementation code.
+- UI pages and API handlers use the same server-side services.
+- Browser code never connects directly to PostgreSQL.
+- The control plane and gateway share only the PostgreSQL schema, not implementation modules.
+- Provider secret values are deployment environment variables; PostgreSQL stores only credential
+  reference names.
+- Durable usage analytics and audit history are not yet available.

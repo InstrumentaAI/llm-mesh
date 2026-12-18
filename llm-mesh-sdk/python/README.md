@@ -18,7 +18,17 @@ python/
 
 ## Installation
 
-(Coming soon)
+Install from a repository checkout:
+
+```sh
+python -m pip install ./llm-mesh-sdk/python
+```
+
+For development:
+
+```sh
+python -m pip install -e "./llm-mesh-sdk/python[dev]"
+```
 
 ## Quick Start
 
@@ -31,7 +41,7 @@ client = LLMMesh(
 )
 
 response = client.chat_completion(
-    model="gpt-4o",
+    model="local-openai/gpt-4o",
     messages=[{"role": "user", "content": "Hello"}],
 )
 ```
@@ -56,9 +66,9 @@ Create one embedding or a batch of embeddings with the same client:
 
 ```python
 result = client.embedding(
-    model="embedding-default",
+    model="local-openai/text-embedding-3-small",
     input=["First document", "Second document"],
-    model_fallbacks=["embedding-backup"],
+    model_fallbacks=["secondary-openai/text-embedding-3-small"],
 )
 ```
 
@@ -66,7 +76,7 @@ Evaluate structured questions with the Decisions API:
 
 ```python
 result = client.decision(
-    model="review-policy",
+    model="local-openai/decision-model",
     input="Approve this expense request",
     questions=[
         {
@@ -82,12 +92,12 @@ Use the Responses API for buffered or streamed generation:
 
 ```python
 response = client.response(
-    model="generation-default",
+    model="local-openai/gpt-4o",
     input="Explain this code",
 )
 
 for event in client.response(
-    model="generation-default",
+    model="local-openai/gpt-4o",
     input="Explain this code",
     stream=True,
 ):
@@ -106,7 +116,7 @@ closes it:
 
 ```python
 stream = client.chat_completion(
-    model="gpt-4o",
+    model="local-openai/gpt-4o",
     messages=[{"role": "user", "content": "Hello"}],
     stream=True,
 )
@@ -119,7 +129,11 @@ Reading the stream to the end closes the connection. To stop early, use the stre
 block, or call `stream.close()`:
 
 ```python
-with client.chat_completion(model="gpt-4o", messages=messages, stream=True) as stream:
+with client.chat_completion(
+    model="local-openai/gpt-4o",
+    messages=messages,
+    stream=True,
+) as stream:
     for chunk in stream:
         if done_reading(chunk):
             break
@@ -140,8 +154,8 @@ primary model fails:
 
 ```python
 response = client.chat_completion(
-    model="generation-default",
-    model_fallbacks=["gpt-4o"],
+    model="local-openai/gpt-4o",
+    model_fallbacks=["secondary-openai/gpt-4o"],
     messages=[{"role": "user", "content": "Hello"}],
 )
 ```
@@ -153,7 +167,7 @@ A gateway error response raises `LLMMeshError`, which carries the gateway's `sta
 from llm_mesh import QuotaExceeded, RateLimited
 
 try:
-    response = client.chat_completion(model="generation-default", messages=messages)
+    response = client.chat_completion(model="local-openai/gpt-4o", messages=messages)
 except RateLimited as error:
     ...  # error.retry_after: seconds until the rate-limit window ends, or None
 except QuotaExceeded:
@@ -172,3 +186,6 @@ refused connection or a timeout, are raised as `httpx` exceptions (`httpx.HTTPEr
 - SSE streaming support
 - Type hints and full IDE support
 - OpenAI-compatible API
+
+The gateway's live HTTP contract is documented in the repository
+[API reference](../../docs/api-reference.md).

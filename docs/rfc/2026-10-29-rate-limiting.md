@@ -35,13 +35,13 @@ A client can have any number of policies, including one or none. The example use
 2. A request from `client1` to `model1` is accepted only if P1, P2, and G are all below their limits. Then all three counters increase by one.
 3. Two requests from `client1` can arrive at the same time. Each one reads the counters, checks them, and increases them. If these are separate Redis commands, the two requests' commands interleave. Suppose P1's counter is 9: nine requests were accepted this second, so there is room for one more. Both requests read 9, both accept, and the counter reaches 11.
 4. So reading, checking, and increasing must run as one step that no other request can interrupt.
-5. Redis supports this with Lua scripts, a standard Redis feature. The gateway sends Redis a short script, and Redis runs the whole script as one command. Redis runs one command at a time, so no other request's commands run in the middle of the script. Budget enforcement already uses [a script](https://github.com/InstrumentaAI/llm-mesh/blob/ed5c1a62c1c9726887b5d5ba306296259d06b2b8/llm-mesh-gateway/src/stores/redis.rs#L20-L27) to increase a counter and set its expiry in one step.
+5. Redis supports this with Lua scripts, a standard Redis feature. The gateway sends Redis a short script, and Redis runs the whole script as one command. Redis runs one command at a time, so no other request's commands run in the middle of the script. Budget enforcement already uses [a script](../../llm-mesh-gateway/src/stores/redis.rs) to increase a counter and set its expiry in one step.
 6. Redis Cluster spreads keys across several primary nodes using slots. Each key belongs to one of 16,384 slots. Redis picks the slot by hashing the key name. Each primary owns a range of slots.
 7. A script can only use keys in one slot, because the script runs on one primary and slots can move between primaries.
 8. A key name can contain a hash tag: a part inside `{}`. When a key has a hash tag, Redis hashes only that part, so keys with the same hash tag are in the same slot. The [storage model](./2026-09-09-postgresql-and-redis-storage-model.md) names counters `llm-mesh:rate-limit:{<policy_uuid>}:<window_id>`, with the policy's UUID as the hash tag. P1, P2, and G each have a different UUID, so they are in different slots, and one script cannot check all three.
 9. Without one script, each counter is checked and increased separately. If P1 rejects a request after P2 was increased, P2 counts a request that was rejected.
 
-[Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) leaves the Redis strategy for rate limits open, in [open question 2](https://github.com/InstrumentaAI/llm-mesh/blob/ed5c1a62c1c9726887b5d5ba306296259d06b2b8/docs/rfc/2026-07-29-rust-native-gateway.md?plain=1#L116). This RFC answers it.
+[Rust-Native Gateway](./2026-07-29-rust-native-gateway.md) leaves the Redis strategy for rate limits open in its second open question. This RFC answers it.
 
 ### 2.2 Goals and non-goals
 

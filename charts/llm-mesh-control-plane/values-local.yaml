@@ -1,0 +1,11 @@
+image:
+  repository: llm-mesh-control-plane
+  pullPolicy: Never
+  tag: dev
+
+service:
+  type: NodePort
+  nodePort: 30081
+
+runtimeSecret:
+  name: llm-mesh-control-plane-runtime

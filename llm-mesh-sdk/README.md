@@ -4,19 +4,18 @@ Client SDKs for interacting with the llm-mesh LLM gateway.
 
 ## Overview
 
-Provides client libraries in multiple languages with support for streaming responses via SSE.
+The Python SDK is currently the only implemented client library. It supports every gateway V1 API
+and streaming responses over SSE.
 
 ## Structure
 
 ```
 llm-mesh-sdk/
 ├── python/             # Python SDK
-│   ├── src/llm_mesh/      # Source code
+│   ├── src/llm_mesh/   # Source code
 │   ├── examples/       # Usage examples
 │   ├── tests/          # Unit tests
 │   └── pyproject.toml  # Dependencies and project metadata
-├── typescript/         # TypeScript SDK (future)
-├── go/                 # Go SDK (future)
 └── README.md
 ```
 
@@ -29,8 +28,24 @@ A single client for buffered and streaming requests.
 
 ## Installation
 
-(Coming soon)
+Install it directly from a repository checkout:
+
+```sh
+python -m pip install ./llm-mesh-sdk/python
+```
 
 ## Quick Start
 
-(Coming soon)
+```python
+from llm_mesh import LLMMesh
+
+client = LLMMesh(
+    api_key="llm-mesh-api-key",
+    base_url="http://localhost:8080",
+)
+
+models = client.models()
+```
+
+See the [Python SDK documentation](./python/README.md) for all endpoints, fallbacks, streaming, and
+error handling.

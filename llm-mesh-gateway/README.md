@@ -54,6 +54,11 @@ Client authentication
   -> response
 ```
 
+Model requests should normally use the qualified catalog name returned by `GET /v1/models`, for
+example `local-openai/gpt-4o`. An unqualified upstream name is accepted only when it identifies one
+catalog entry. If multiple provider connections expose the same upstream model, the qualified name
+is required.
+
 The primary model and its configured fallbacks are attempted sequentially. Model permission is
 checked for every candidate. A streaming request can fall back when opening the upstream stream
 fails, but it cannot switch providers after response streaming has started.
@@ -63,11 +68,15 @@ the primary `model` first, followed by each fallback in the supplied order:
 
 ```json
 {
-  "model": "generation-default",
-  "model_fallbacks": ["generation-secondary", "generation-tertiary"],
+  "model": "local-openai/gpt-4o",
+  "model_fallbacks": ["secondary-openai/gpt-4o", "tertiary-openai/gpt-4o"],
   "messages": [{"role": "user", "content": "Hello"}]
 }
 ```
+
+All inference endpoints support the same sequential fallback field. Responses containing a
+`previous_response_id` only fall back within the primary provider connection because response IDs
+are connection-specific.
 
 ## Runtime configuration
 
@@ -97,20 +106,35 @@ The gateway listens on `0.0.0.0:8080`.
 
 ## Local end-to-end testing
 
-The supported local environment runs PostgreSQL and Redis with Docker and deploys the gateway to
-Minikube. From the repository root:
+The supported local environment runs PostgreSQL and Redis with Docker and deploys the gateway and
+control plane to Minikube. From the repository root:
 
 ```sh
 ./gateway-up
+```
+
+Create the provider, model, gateway client, and model permissions in the control plane. Then copy
+the one-time API key into `LLM_MESH_CLIENT_API_KEY`, set `LLM_MESH_MODEL` to the model catalog name,
+and run:
+
+```sh
 ./deployment/local/smoke-test.sh
 ./gateway-down
 ```
 
 The smoke test sends real buffered and streaming Chat Completions requests to the configured
-provider and may incur cost.
+provider and may incur cost. The gateway can take up to 30 seconds to load a newly created client.
 
 See the repository [local testing guide](../README.md#local-testing) for prerequisites, `.env`
 configuration, Minikube access, and cleanup options.
+
+## Kubernetes deployment
+
+The repository provides a gateway Dockerfile and Helm chart. PostgreSQL migrations are run through
+the separate migration image and chart before upgrading the gateway.
+
+See the repository [deployment guide](../docs/deployment.md) for image builds, Secrets, migration
+order, Redis configuration, and Helm commands.
 
 ## Development checks
 
@@ -158,3 +182,6 @@ llm-mesh-gateway/
 - Endpoint-specific model capability validation is not yet enforced.
 - Alias configuration does not yet have durable storage.
 - Configuration domains reload independently rather than as one atomic configuration generation.
+
+The [API reference](../docs/api-reference.md) is the live gateway contract. RFCs record design
+decisions and may describe work that is not yet implemented.

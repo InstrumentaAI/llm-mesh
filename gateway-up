@@ -13,10 +13,11 @@ if [ -f "$local_environment_file" ]; then
 fi
 
 compose_file="${repository_root}/compose.yaml"
-chart_directory="${repository_root}/charts/llm-mesh-gateway"
-local_values="${chart_directory}/values-local.yaml"
+gateway_chart_directory="${repository_root}/charts/llm-mesh-gateway"
+gateway_local_values="${gateway_chart_directory}/values-local.yaml"
+control_plane_chart_directory="${repository_root}/charts/llm-mesh-control-plane"
+control_plane_local_values="${control_plane_chart_directory}/values-local.yaml"
 postgres_migration_script="${repository_root}/deployment/local/postgres/migrate.sh"
-postgres_configuration_script="${repository_root}/deployment/local/postgres/configure.sh"
 
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
@@ -25,6 +26,13 @@ runtime_secret="${RUNTIME_SECRET:-llm-mesh-gateway-runtime}"
 gateway_image_repository="${GATEWAY_IMAGE_REPOSITORY:-llm-mesh-gateway}"
 gateway_image_tag="${GATEWAY_IMAGE_TAG:-dev}"
 gateway_image="${gateway_image_repository}:${gateway_image_tag}"
+control_plane_helm_release="${CONTROL_PLANE_HELM_RELEASE:-llm-mesh-control-plane}"
+control_plane_runtime_secret="${CONTROL_PLANE_RUNTIME_SECRET:-llm-mesh-control-plane-runtime}"
+control_plane_image_repository="${CONTROL_PLANE_IMAGE_REPOSITORY:-llm-mesh-control-plane}"
+control_plane_image_tag="${CONTROL_PLANE_IMAGE_TAG:-dev}"
+control_plane_image="${control_plane_image_repository}:${control_plane_image_tag}"
+# Local testing only. Production deployments must supply their own AUTH_SECRET.
+control_plane_auth_secret="${AUTH_SECRET:-llm-mesh-local-only-session-secret}"
 postgres_database="${POSTGRES_DB:-llm_mesh}"
 postgres_user="${POSTGRES_USER:-llm_mesh}"
 postgres_password="${POSTGRES_PASSWORD:-llm_mesh_local}"
@@ -51,9 +59,10 @@ require_command minikube
 require_command helm
 require_command sqlx
 require_command kubectl
-require_variable OPENAI_API_KEY
-require_variable OPENAI_MODEL
-require_variable LLM_MESH_CLIENT_API_KEY
+require_variable AUTH_OIDC_ISSUER
+require_variable AUTH_OIDC_CLIENT_ID
+require_variable AUTH_OIDC_CLIENT_SECRET
+require_variable CONTROL_PLANE_AUTHORIZED_EMAILS
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is not running" >&2
@@ -69,15 +78,6 @@ docker compose --file "$compose_file" up \
 echo "Applying PostgreSQL migrations"
 DATABASE_URL="$database_url" "$postgres_migration_script"
 
-echo "Configuring local client and OpenAI model"
-POSTGRES_DB="$postgres_database" \
-POSTGRES_USER="$postgres_user" \
-POSTGRES_PASSWORD="$postgres_password" \
-OPENAI_MODEL="$OPENAI_MODEL" \
-OPENAI_BASE_URL="${OPENAI_BASE_URL:-}" \
-LLM_MESH_CLIENT_API_KEY="$LLM_MESH_CLIENT_API_KEY" \
-  "$postgres_configuration_script"
-
 echo "Initializing Redis Cluster"
 docker compose --file "$compose_file" run --rm redis-cluster-init
 
@@ -92,6 +92,18 @@ gateway_image_digest="${gateway_image_id#sha256:}"
 gateway_deployment_tag="${gateway_image_tag}-${gateway_image_digest:0:12}"
 gateway_deployment_image="${gateway_image_repository}:${gateway_deployment_tag}"
 docker image tag "$gateway_image" "$gateway_deployment_image"
+
+echo "Building ${control_plane_image}"
+docker build \
+  --file "${repository_root}/llm-mesh-control-plane/Dockerfile" \
+  --tag "$control_plane_image" \
+  "${repository_root}/llm-mesh-control-plane"
+
+control_plane_image_id="$(docker image inspect --format '{{.Id}}' "$control_plane_image")"
+control_plane_image_digest="${control_plane_image_id#sha256:}"
+control_plane_deployment_tag="${control_plane_image_tag}-${control_plane_image_digest:0:12}"
+control_plane_deployment_image="${control_plane_image_repository}:${control_plane_deployment_tag}"
+docker image tag "$control_plane_image" "$control_plane_deployment_image"
 
 if ! minikube status --profile "$minikube_profile" >/dev/null 2>&1; then
   echo "Starting Minikube profile ${minikube_profile}"
@@ -144,11 +156,27 @@ kubectl --context "$minikube_profile" create namespace "$kubernetes_namespace" \
   --output yaml | kubectl --context "$minikube_profile" apply --filename - >/dev/null
 {
   printf 'DATABASE_URL=%s\n' "$gateway_database_url"
-  printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY"
-  if [ -n "${OPENAI_BASE_URL:-}" ]; then
-    printf 'OPENAI_BASE_URL=%s\n' "$OPENAI_BASE_URL"
+  if [ -n "${OPENAI_API_KEY:-}" ]; then
+    printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY"
   fi
 } | kubectl --context "$minikube_profile" create secret generic "$runtime_secret" \
+  --namespace "$kubernetes_namespace" \
+  --from-env-file=/dev/stdin \
+  --dry-run=client \
+  --output yaml | kubectl --context "$minikube_profile" apply --filename - >/dev/null
+
+echo "Creating local control-plane runtime secret"
+{
+  printf 'DATABASE_URL=%s\n' "$gateway_database_url"
+  printf 'AUTH_SECRET=%s\n' "$control_plane_auth_secret"
+  printf 'AUTH_OIDC_ISSUER=%s\n' "$AUTH_OIDC_ISSUER"
+  printf 'AUTH_OIDC_CLIENT_ID=%s\n' "$AUTH_OIDC_CLIENT_ID"
+  printf 'AUTH_OIDC_CLIENT_SECRET=%s\n' "$AUTH_OIDC_CLIENT_SECRET"
+  printf 'CONTROL_PLANE_AUTHORIZED_EMAILS=%s\n' "$CONTROL_PLANE_AUTHORIZED_EMAILS"
+  if [ -n "${CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS:-}" ]; then
+    printf 'CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS=%s\n' "$CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS"
+  fi
+} | kubectl --context "$minikube_profile" create secret generic "$control_plane_runtime_secret" \
   --namespace "$kubernetes_namespace" \
   --from-env-file=/dev/stdin \
   --dry-run=client \
@@ -159,11 +187,27 @@ minikube image load "$gateway_deployment_image" \
   --profile "$minikube_profile" \
   --daemon=true
 
-echo "Installing gateway Helm release"
-helm --kube-context "$minikube_profile" upgrade --install "$helm_release" "$chart_directory" \
+echo "Loading ${control_plane_deployment_image} into Minikube"
+minikube image load "$control_plane_deployment_image" \
+  --profile "$minikube_profile" \
+  --daemon=true
+
+echo "Installing control-plane Helm release"
+helm --kube-context "$minikube_profile" upgrade --install "$control_plane_helm_release" "$control_plane_chart_directory" \
   --namespace "$kubernetes_namespace" \
   --create-namespace \
-  --values "$local_values" \
+  --values "$control_plane_local_values" \
+  --set-string "image.repository=${control_plane_image_repository}" \
+  --set-string "image.tag=${control_plane_deployment_tag}" \
+  --set-string "runtimeSecret.name=${control_plane_runtime_secret}" \
+  --wait \
+  --timeout 2m
+
+echo "Installing gateway Helm release"
+helm --kube-context "$minikube_profile" upgrade --install "$helm_release" "$gateway_chart_directory" \
+  --namespace "$kubernetes_namespace" \
+  --create-namespace \
+  --values "$gateway_local_values" \
   --set-string "image.repository=${gateway_image_repository}" \
   --set-string "image.tag=${gateway_deployment_tag}" \
   --set-string "runtimeSecret.name=${runtime_secret}" \
@@ -179,6 +223,16 @@ kubectl --context "$minikube_profile" rollout status \
   "deployment/${helm_release}" \
   --timeout 2m
 
-echo "Gateway is ready"
-echo "Run a real request with:"
+kubectl --context "$minikube_profile" rollout restart \
+  --namespace "$kubernetes_namespace" \
+  "deployment/${control_plane_helm_release}" >/dev/null
+kubectl --context "$minikube_profile" rollout status \
+  --namespace "$kubernetes_namespace" \
+  "deployment/${control_plane_helm_release}" \
+  --timeout 2m
+
+echo "Gateway and control plane are ready"
+echo "Open the control plane with:"
+echo "minikube service ${control_plane_helm_release} --profile ${minikube_profile} --namespace ${kubernetes_namespace}"
+echo "After creating a client and copying its API key, run a real request with:"
 echo "./deployment/local/smoke-test.sh"

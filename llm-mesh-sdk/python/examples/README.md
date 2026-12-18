@@ -10,7 +10,7 @@ with LLMMesh(
     base_url="http://localhost:8080",
 ) as client:
     result = client.embedding(
-        model="embedding-default",
+        model="local-openai/text-embedding-3-small",
         input=["First document", "Second document"],
     )
 
@@ -28,7 +28,7 @@ with LLMMesh(
     base_url="http://localhost:8080",
 ) as client:
     result = client.decision(
-        model="review-policy",
+        model="local-openai/decision-model",
         input="Approve this expense request",
         questions=[
             {
@@ -52,7 +52,7 @@ with LLMMesh(
     base_url="http://localhost:8080",
 ) as client:
     response = client.response(
-        model="generation-default",
+        model="local-openai/gpt-4o",
         input="Explain why the sky is blue",
     )
 

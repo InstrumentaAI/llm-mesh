@@ -13,7 +13,6 @@ This directory contains Request for Comments (RFC) documents for architectural d
 | 2026-08-08 | [Gateway Configuration Management](./2026-08-08-gateway-configuration-management.md) | Draft | V1 file-backed configuration and migration to control-plane-managed snapshots |
 | 2026-09-09 | [PostgreSQL and Redis Storage Model](./2026-09-09-postgresql-and-redis-storage-model.md) | Draft | Durable PostgreSQL entities and transient Redis data-plane state |
 | 2026-08-04 | [Root Service and Future Control Plane](./2026-08-04-root-service-and-user-interface.md) | Draft | V1 data-plane entry point with a reserved future control-plane namespace |
-n
 | 2026-09-04 | [Provider Integration](./2026-09-04-provider-integration.md) | Draft | Common provider interface, internal types, OpenAI and Anthropic adapters, streaming, errors |
 | 2026-10-29 | [Rate Limiting](./2026-10-29-rate-limiting.md) | Draft | Request-count limits with co-located Redis counters and local fallback |
 | 2026-11-22 | [Gateway Observability](./2026-11-22-gateway-observability.md) | Draft | Vendor-neutral metrics, Prometheus/OpenMetrics export, and phased telemetry delivery |
@@ -32,3 +31,6 @@ n
 4. Keep it focused - an RFC is a proposal, not a spec
 
 RFCs are identified by their `YYYY-MM-DD-<slug>` name, not by a number.
+
+RFCs preserve proposals and architectural reasoning. They are not the live product contract; use
+the [current documentation](../README.md) for implemented behavior.

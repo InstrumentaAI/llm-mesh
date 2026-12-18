@@ -16,13 +16,14 @@ compose_file="${repository_root}/compose.yaml"
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
 helm_release="${HELM_RELEASE:-llm-mesh-gateway}"
+control_plane_helm_release="${CONTROL_PLANE_HELM_RELEASE:-llm-mesh-control-plane}"
 
 usage() {
   cat <<EOF
 Usage: ./gateway-down [--volumes] [--delete-cluster]
 
 Stops the local environment started by ./gateway-up:
-  - uninstalls the gateway Helm release
+  - uninstalls the gateway and control-plane Helm releases
   - stops the Minikube profile ${minikube_profile}
   - removes the PostgreSQL and Redis containers; Redis Cluster state is discarded
 
@@ -59,6 +60,14 @@ case "$minikube_host_state" in
 esac
 
 if [ "$minikube_running" = true ]; then
+  if helm --kube-context "$minikube_profile" status "$control_plane_helm_release" \
+    --namespace "$kubernetes_namespace" >/dev/null 2>&1; then
+    echo "Uninstalling control-plane Helm release"
+    helm --kube-context "$minikube_profile" uninstall "$control_plane_helm_release" \
+      --namespace "$kubernetes_namespace" \
+      --wait
+  fi
+
   if helm --kube-context "$minikube_profile" status "$helm_release" \
     --namespace "$kubernetes_namespace" >/dev/null 2>&1; then
     echo "Uninstalling gateway Helm release"
