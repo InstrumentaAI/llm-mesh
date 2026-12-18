@@ -1,0 +1,144 @@
+name: Deployment Build
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/deployment-build.yml"
+      - "charts/**"
+      - "database/postgres/**"
+      - "llm-mesh-control-plane/**"
+      - "llm-mesh-gateway/**"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/deployment-build.yml"
+      - "charts/**"
+      - "database/postgres/**"
+      - "llm-mesh-control-plane/**"
+      - "llm-mesh-gateway/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployment-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  application-images:
+    name: Build ${{ matrix.name }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Gateway
+            context: llm-mesh-gateway
+            dockerfile: llm-mesh-gateway/Dockerfile
+            image: llm-mesh-gateway:ci
+          - name: Control plane
+            context: llm-mesh-control-plane
+            dockerfile: llm-mesh-control-plane/Dockerfile
+            image: llm-mesh-control-plane:ci
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build image
+        run: >-
+          docker build
+          --file ${{ matrix.dockerfile }}
+          --tag ${{ matrix.image }}
+          ${{ matrix.context }}
+
+  helm:
+    name: Helm charts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+
+      - name: Lint gateway chart
+        run: helm lint charts/llm-mesh-gateway --set runtimeSecret.name=llm-mesh-gateway-runtime
+
+      - name: Lint control-plane chart
+        run: helm lint charts/llm-mesh-control-plane --set runtimeSecret.name=llm-mesh-control-plane-runtime
+
+      - name: Lint migration chart
+        run: helm lint charts/llm-mesh-postgres-migrations --set databaseSecret.name=llm-mesh-database
+
+      - name: Render charts
+        run: |
+          helm template llm-mesh-gateway charts/llm-mesh-gateway \
+            --set runtimeSecret.name=llm-mesh-gateway-runtime \
+            > /tmp/llm-mesh-gateway.yaml
+          helm template llm-mesh-control-plane charts/llm-mesh-control-plane \
+            --set runtimeSecret.name=llm-mesh-control-plane-runtime \
+            > /tmp/llm-mesh-control-plane.yaml
+          helm template llm-mesh-postgres-migrations charts/llm-mesh-postgres-migrations \
+            --set databaseSecret.name=llm-mesh-database \
+            > /tmp/llm-mesh-postgres-migrations.yaml
+
+      - name: Package charts
+        run: |
+          mkdir -p /tmp/charts
+          helm package charts/llm-mesh-gateway --destination /tmp/charts
+          helm package charts/llm-mesh-control-plane --destination /tmp/charts
+          helm package charts/llm-mesh-postgres-migrations --destination /tmp/charts
+
+  migrations:
+    name: PostgreSQL migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: llm_mesh
+          POSTGRES_USER: llm_mesh
+          POSTGRES_PASSWORD: llm_mesh_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username llm_mesh --dbname llm_mesh"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgres://llm_mesh:llm_mesh_ci@localhost:5432/llm_mesh
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build migration image
+        run: >-
+          docker build
+          --file database/postgres/Dockerfile
+          --tag llm-mesh-postgres-migrations:ci
+          database/postgres
+
+      - name: Apply migrations
+        run: >-
+          docker run --rm --network host
+          --env DATABASE_URL
+          llm-mesh-postgres-migrations:ci
+
+      - name: Confirm migrations are repeatable
+        run: >-
+          docker run --rm --network host
+          --env DATABASE_URL
+          llm-mesh-postgres-migrations:ci
