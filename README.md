@@ -45,7 +45,7 @@ dependency.
 
 ### Prerequisites
 
-Install Docker, Minikube, Helm, `kubectl`, OpenSSL, `curl`, and SQLx CLI `0.8.6`. Docker must be
+Install Docker, Minikube, Helm, `kubectl`, `curl`, and SQLx CLI `0.8.6`. Docker must be
 running.
 
 ```sh
@@ -58,27 +58,25 @@ cargo install sqlx-cli \
 
 ### Start LLM Mesh
 
-Generate a random control-plane session secret:
-
-```sh
-openssl rand -base64 32
-```
-
-This value is only used to protect control-plane sessions. Gateway API keys are created by the
-control plane and are not generated manually.
-
 Create a repository-root `.env` file. It is ignored by Git.
 
 ```sh
-OPENAI_API_KEY='<provider-api-key>'
-OPENAI_MODEL='<chat-completions-compatible-model>'
-AUTH_SECRET='<generated-session-secret>'
 AUTH_OIDC_ISSUER='<oidc-issuer-reachable-from-the-browser-and-minikube>'
 AUTH_OIDC_CLIENT_ID='llm-mesh-control-plane'
 AUTH_OIDC_CLIENT_SECRET='<oidc-client-secret>'
 CONTROL_PLANE_AUTHORIZED_EMAILS='admin@example.com'
 CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS='admin@example.com'
+
+# Optional until an OpenAI provider references it in the control plane.
+OPENAI_API_KEY='<provider-api-key>'
 ```
+
+`gateway-up` uses a fixed local-only session secret. It does not generate gateway keys or insert
+providers, models, clients, permissions, quotas, or rate limits.
+
+Raw provider credentials remain deployment inputs because the control plane stores only their
+environment-variable reference. If a credential is added to `.env` after startup, rerun
+`./gateway-up` to update the gateway runtime Secret.
 
 Register the control-plane callback URL with the OIDC provider. For the default Minikube setup it
 is `http://<minikube-ip>:30081/api/auth/callback/oidc`. The OIDC issuer must be reachable from both
@@ -98,11 +96,20 @@ minikube service llm-mesh-control-plane \
   --namespace llm-mesh
 ```
 
-Sign in and create a gateway client, grant it access to `local-openai/<OPENAI_MODEL>`, and copy the
-API key from the one-time display. Add the copied key to the repository-root `.env` file:
+Sign in and use the control plane to create:
+
+1. A provider whose credential reference matches an environment variable such as
+   `OPENAI_API_KEY`.
+2. A model attached to that provider.
+3. A gateway client with permission to use the model.
+4. Any optional quota or rate-limit policy.
+
+Copy the API key from the one-time display. Add the copied key and model catalog name to the
+repository-root `.env` file:
 
 ```sh
 LLM_MESH_CLIENT_API_KEY='<copied-control-plane-api-key>'
+LLM_MESH_MODEL='<provider-name>/<model-name>'
 ```
 
 The gateway refreshes configuration every 30 seconds. After the new client and permissions are

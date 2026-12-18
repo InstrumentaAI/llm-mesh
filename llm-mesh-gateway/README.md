@@ -113,8 +113,9 @@ control plane to Minikube. From the repository root:
 ./gateway-up
 ```
 
-Create a gateway client and grant its model permissions in the control plane, then copy the
-one-time API key into `LLM_MESH_CLIENT_API_KEY` and run:
+Create the provider, model, gateway client, and model permissions in the control plane. Then copy
+the one-time API key into `LLM_MESH_CLIENT_API_KEY`, set `LLM_MESH_MODEL` to the model catalog name,
+and run:
 
 ```sh
 ./deployment/local/smoke-test.sh

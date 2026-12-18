@@ -37,15 +37,16 @@ The repository's `./gateway-up` helper runs this migration step automatically
 using the local Compose PostgreSQL settings. Set `DATABASE_URL` to override its
 generated local connection URL.
 
-For local testing, `./gateway-up` configures one OpenAI provider and the model named by
-`OPENAI_MODEL`. Create the gateway client and its model permission through the control plane. The
-plaintext API key is displayed once; only its SHA-256 hash is stored in PostgreSQL. The provider
-credential is supplied separately through `OPENAI_API_KEY` and is not stored in PostgreSQL.
+`./gateway-up` does not insert application configuration. For local testing, create providers,
+models, gateway clients, permissions, quotas, and rate limits through the control plane. A client's
+plaintext API key is displayed once; only its SHA-256 hash is stored in PostgreSQL. Provider
+credentials are supplied separately through deployment environment variables and are not stored in
+PostgreSQL.
 
 After startup, make one real provider request with:
 
 ```bash
-OPENAI_MODEL='<model-name>' \
+LLM_MESH_MODEL='<provider-name>/<model-name>' \
 LLM_MESH_CLIENT_API_KEY='<copied-control-plane-api-key>' \
 ./deployment/local/smoke-test.sh
 ```

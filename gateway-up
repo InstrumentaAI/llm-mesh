@@ -18,7 +18,6 @@ gateway_local_values="${gateway_chart_directory}/values-local.yaml"
 control_plane_chart_directory="${repository_root}/charts/llm-mesh-control-plane"
 control_plane_local_values="${control_plane_chart_directory}/values-local.yaml"
 postgres_migration_script="${repository_root}/deployment/local/postgres/migrate.sh"
-postgres_configuration_script="${repository_root}/deployment/local/postgres/configure.sh"
 
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 kubernetes_namespace="${KUBERNETES_NAMESPACE:-llm-mesh}"
@@ -32,6 +31,8 @@ control_plane_runtime_secret="${CONTROL_PLANE_RUNTIME_SECRET:-llm-mesh-control-p
 control_plane_image_repository="${CONTROL_PLANE_IMAGE_REPOSITORY:-llm-mesh-control-plane}"
 control_plane_image_tag="${CONTROL_PLANE_IMAGE_TAG:-dev}"
 control_plane_image="${control_plane_image_repository}:${control_plane_image_tag}"
+# Local testing only. Production deployments must supply their own AUTH_SECRET.
+control_plane_auth_secret="${AUTH_SECRET:-llm-mesh-local-only-session-secret}"
 postgres_database="${POSTGRES_DB:-llm_mesh}"
 postgres_user="${POSTGRES_USER:-llm_mesh}"
 postgres_password="${POSTGRES_PASSWORD:-llm_mesh_local}"
@@ -58,9 +59,6 @@ require_command minikube
 require_command helm
 require_command sqlx
 require_command kubectl
-require_variable OPENAI_API_KEY
-require_variable OPENAI_MODEL
-require_variable AUTH_SECRET
 require_variable AUTH_OIDC_ISSUER
 require_variable AUTH_OIDC_CLIENT_ID
 require_variable AUTH_OIDC_CLIENT_SECRET
@@ -79,14 +77,6 @@ docker compose --file "$compose_file" up \
 
 echo "Applying PostgreSQL migrations"
 DATABASE_URL="$database_url" "$postgres_migration_script"
-
-echo "Configuring local OpenAI provider and model"
-POSTGRES_DB="$postgres_database" \
-POSTGRES_USER="$postgres_user" \
-POSTGRES_PASSWORD="$postgres_password" \
-OPENAI_MODEL="$OPENAI_MODEL" \
-OPENAI_BASE_URL="${OPENAI_BASE_URL:-}" \
-  "$postgres_configuration_script"
 
 echo "Initializing Redis Cluster"
 docker compose --file "$compose_file" run --rm redis-cluster-init
@@ -166,9 +156,8 @@ kubectl --context "$minikube_profile" create namespace "$kubernetes_namespace" \
   --output yaml | kubectl --context "$minikube_profile" apply --filename - >/dev/null
 {
   printf 'DATABASE_URL=%s\n' "$gateway_database_url"
-  printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY"
-  if [ -n "${OPENAI_BASE_URL:-}" ]; then
-    printf 'OPENAI_BASE_URL=%s\n' "$OPENAI_BASE_URL"
+  if [ -n "${OPENAI_API_KEY:-}" ]; then
+    printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY"
   fi
 } | kubectl --context "$minikube_profile" create secret generic "$runtime_secret" \
   --namespace "$kubernetes_namespace" \
@@ -179,7 +168,7 @@ kubectl --context "$minikube_profile" create namespace "$kubernetes_namespace" \
 echo "Creating local control-plane runtime secret"
 {
   printf 'DATABASE_URL=%s\n' "$gateway_database_url"
-  printf 'AUTH_SECRET=%s\n' "$AUTH_SECRET"
+  printf 'AUTH_SECRET=%s\n' "$control_plane_auth_secret"
   printf 'AUTH_OIDC_ISSUER=%s\n' "$AUTH_OIDC_ISSUER"
   printf 'AUTH_OIDC_CLIENT_ID=%s\n' "$AUTH_OIDC_CLIENT_ID"
   printf 'AUTH_OIDC_CLIENT_SECRET=%s\n' "$AUTH_OIDC_CLIENT_SECRET"

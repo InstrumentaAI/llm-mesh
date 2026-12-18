@@ -16,14 +16,14 @@ fi
 
 minikube_profile="${MINIKUBE_PROFILE:-llm-mesh}"
 gateway_node_port="${GATEWAY_NODE_PORT:-30080}"
-catalog_model="local-openai/${OPENAI_MODEL:-}"
+catalog_model="${LLM_MESH_MODEL:-}"
 
 if ! command -v curl >/dev/null 2>&1; then
   echo "Required command is not installed: curl" >&2
   exit 1
 fi
 
-for variable in OPENAI_MODEL LLM_MESH_CLIENT_API_KEY; do
+for variable in LLM_MESH_MODEL LLM_MESH_CLIENT_API_KEY; do
   if [ -z "${!variable:-}" ]; then
     echo "$variable must be set" >&2
     exit 1
