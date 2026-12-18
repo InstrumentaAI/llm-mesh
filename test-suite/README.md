@@ -1,22 +1,16 @@
-# test-suite
+# LLM Mesh test suite
 
-Comprehensive integration, end-to-end, and performance tests for llm-mesh.
+This directory is reserved for cross-component integration, deployment E2E, and performance tests.
+Those suites have not been implemented yet.
 
-## Overview
+Current checks live with the component they validate:
 
-Contains all tests that verify the gateway and SDK working together, with real or mocked provider integrations.
+- Gateway unit and integration tests: [`llm-mesh-gateway/tests`](../llm-mesh-gateway/tests)
+- Python SDK tests: [`llm-mesh-sdk/python/tests`](../llm-mesh-sdk/python/tests)
+- TypeScript typecheck and production build: the
+  [TypeScript workflow](../.github/workflows/typescript-build.yml)
+- Docker, Helm, and migration validation: the
+  [deployment workflow](../.github/workflows/deployment-build.yml)
 
-## Structure
-
-```
-test-suite/
-├── integration/        # Integration tests (providers, caching, rate limiting)
-├── e2e/                # End-to-end tests (full flows)
-├── performance/        # Performance and load tests
-├── conftest.py         # Shared pytest fixtures
-└── docker-compose.test.yml  # Test environment
-```
-
-## Running Tests
-
-(Coming soon)
+The repository-root [local testing guide](../README.md#local-testing) provides the current manual
+gateway smoke test.

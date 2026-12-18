@@ -71,3 +71,18 @@ Create a new migration for subsequent schema changes instead.
 Deployments should run migrations as a separate one-shot step before starting
 or updating gateway instances. The gateway does not own schema migration
 execution.
+
+## Run as a deployment Job
+
+The migration image contains SQLx CLI `0.8.6` and the migrations from this directory:
+
+```sh
+docker build \
+  --tag llm-mesh-postgres-migrations:0.1.0 \
+  ./database/postgres
+```
+
+The standalone Helm chart runs this image as a pre-install/pre-upgrade Job and reads
+`DATABASE_URL` from an existing Kubernetes Secret. See the
+[deployment guide](../../docs/deployment.md#apply-postgresql-migrations) for the complete command
+and deployment order.
