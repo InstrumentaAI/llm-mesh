@@ -7,6 +7,8 @@ These documents describe the behavior of the code in the branch or tag currently
 - [Architecture](./architecture.md) — components, storage, configuration, and request flow
 - [API reference](./api-reference.md) — gateway endpoints, authentication, fallbacks, limits, and errors
 - [Deployment guide](./deployment.md) — build images, apply migrations, and install the Helm charts
+- [Local prerequisites](./local-prerequisites.md) — Docker, local tooling, and Keycloak setup
+- [Windows WSL2 setup](./windows-wsl-setup.md) — supported Windows development environment
 - [Documentation versioning](./documentation-versioning.md) — branch and release documentation policy
 
 ## Component documentation

@@ -43,10 +43,36 @@ The supported local environment uses Docker for PostgreSQL and Redis, and Miniku
 and control plane. An OIDC provider, such as a local Keycloak instance, remains an external
 dependency.
 
+The local scripts run natively on macOS and Linux. Windows is supported through WSL2 with Ubuntu;
+native PowerShell and Command Prompt are not supported. See the
+[Windows WSL2 setup guide](./docs/windows-wsl-setup.md) for the complete installation and startup
+flow.
+
 ### Prerequisites
 
 Install Docker, Minikube, Helm, `kubectl`, `curl`, and SQLx CLI `0.8.6`. Docker must be
-running.
+running. The [local prerequisites guide](./docs/local-prerequisites.md) covers installation and a
+local Keycloak configuration.
+
+On Windows, install these packages before continuing:
+
+1. WSL2 with Ubuntu from an elevated PowerShell terminal:
+
+   ```powershell
+   wsl --install -d Ubuntu
+   ```
+
+2. [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
+   with the WSL2 backend and Ubuntu integration enabled.
+3. The base Linux packages inside Ubuntu:
+
+   ```sh
+   sudo apt update
+   sudo apt install -y build-essential ca-certificates curl git libssl-dev pkg-config
+   ```
+
+Install Minikube, Helm, `kubectl`, Rust, and SQLx inside WSL rather than in PowerShell. The
+[Windows guide](./docs/windows-wsl-setup.md) contains the exact commands.
 
 ```sh
 cargo install sqlx-cli \
@@ -151,6 +177,8 @@ Pass `--volumes` to remove PostgreSQL data, or `--delete-cluster` to delete the 
 - [Architecture](./docs/architecture.md)
 - [API reference](./docs/api-reference.md)
 - [Deployment guide](./docs/deployment.md)
+- [Local prerequisites and Keycloak](./docs/local-prerequisites.md)
+- [Windows WSL2 setup](./docs/windows-wsl-setup.md)
 - [Documentation versioning](./docs/documentation-versioning.md)
 - [RFC index](./docs/rfc/README.md)
 
