@@ -96,6 +96,7 @@ Open `http://host.minikube.internal:8180/admin` and sign in with `admin` / `admi
 Create the repository-root `.env` file:
 
 ```sh
+AUTH_URL='http://localhost:3000'
 AUTH_OIDC_ISSUER='http://host.minikube.internal:8180/realms/llm-mesh'
 AUTH_OIDC_CLIENT_ID='llm-mesh-control-plane'
 AUTH_OIDC_CLIENT_SECRET='<keycloak-client-secret>'
@@ -105,6 +106,9 @@ CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS='admin@example.com'
 # Optional until an OpenAI provider references this variable.
 OPENAI_API_KEY='<provider-api-key>'
 ```
+
+`AUTH_URL` is the browser-facing control-plane URL. `AUTH_OIDC_ISSUER` is the Keycloak URL that
+the control-plane pod uses for OIDC discovery; these values serve different purposes.
 
 After the first administrator signs in, remove `CONTROL_PLANE_BOOTSTRAP_ADMIN_EMAILS` and rerun
 `./gateway-up`. The administrator role is stored in PostgreSQL and does not depend on the bootstrap

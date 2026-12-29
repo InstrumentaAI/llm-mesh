@@ -134,7 +134,8 @@ Because the login browser runs on Windows, add the following entry to the Window
 ```
 
 Create the repository-root `.env` file described in that guide. Keep it inside the WSL repository;
-it is ignored by Git.
+it is ignored by Git. Keep `AUTH_URL=http://localhost:3000`; it is the browser-facing callback
+address, while `AUTH_OIDC_ISSUER` points to Keycloak through `host.minikube.internal`.
 
 ## 8. Start LLM Mesh
 

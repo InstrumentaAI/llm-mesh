@@ -87,6 +87,7 @@ cargo install sqlx-cli \
 Create a repository-root `.env` file. It is ignored by Git.
 
 ```sh
+AUTH_URL='http://localhost:3000'
 AUTH_OIDC_ISSUER='<oidc-issuer-reachable-from-the-browser-and-minikube>'
 AUTH_OIDC_CLIENT_ID='llm-mesh-control-plane'
 AUTH_OIDC_CLIENT_SECRET='<oidc-client-secret>'
@@ -104,9 +105,11 @@ Raw provider credentials remain deployment inputs because the control plane stor
 environment-variable reference. If a credential is added to `.env` after startup, rerun
 `./gateway-up` to update the gateway runtime Secret.
 
-Register the control-plane callback URL with the OIDC provider. For the default Minikube setup it
-is `http://<minikube-ip>:30081/api/auth/callback/oidc`. The OIDC issuer must be reachable from both
-the browser and the Minikube pod.
+`AUTH_URL` is the browser-facing control-plane URL used to build the OIDC callback. For local
+testing, keep it at `http://localhost:3000` and register this exact callback URL with Keycloak:
+`http://localhost:3000/api/auth/callback/oidc`. The `AUTH_OIDC_ISSUER` is a separate URL: it must
+be reachable from the Minikube pod, so a Docker-hosted Keycloak commonly uses
+`http://host.minikube.internal:8180/realms/llm-mesh`.
 
 Build and start the complete environment:
 
@@ -114,13 +117,15 @@ Build and start the complete environment:
 ./gateway-up
 ```
 
-Open the control plane:
+Expose the control plane on the same stable URL used by `AUTH_URL`:
 
 ```sh
-minikube service llm-mesh-control-plane \
-  --profile llm-mesh \
-  --namespace llm-mesh
+kubectl --context llm-mesh \
+  --namespace llm-mesh \
+  port-forward service/llm-mesh-control-plane 3000:80
 ```
+
+Open `http://localhost:3000` in the browser. Do not use `0.0.0.0` as an OIDC callback hostname.
 
 Sign in and use the control plane to create:
 
