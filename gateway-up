@@ -33,6 +33,8 @@ control_plane_image_tag="${CONTROL_PLANE_IMAGE_TAG:-dev}"
 control_plane_image="${control_plane_image_repository}:${control_plane_image_tag}"
 # Local testing only. Production deployments must supply their own AUTH_SECRET.
 control_plane_auth_secret="${AUTH_SECRET:-llm-mesh-local-only-session-secret}"
+# Local testing only. Keep the browser-facing callback URL stable for Auth.js.
+control_plane_auth_url="${AUTH_URL:-http://localhost:3000}"
 postgres_database="${POSTGRES_DB:-llm_mesh}"
 postgres_user="${POSTGRES_USER:-llm_mesh}"
 postgres_password="${POSTGRES_PASSWORD:-llm_mesh_local}"
@@ -169,6 +171,7 @@ echo "Creating local control-plane runtime secret"
 {
   printf 'DATABASE_URL=%s\n' "$gateway_database_url"
   printf 'AUTH_SECRET=%s\n' "$control_plane_auth_secret"
+  printf 'AUTH_URL=%s\n' "$control_plane_auth_url"
   printf 'AUTH_OIDC_ISSUER=%s\n' "$AUTH_OIDC_ISSUER"
   printf 'AUTH_OIDC_CLIENT_ID=%s\n' "$AUTH_OIDC_CLIENT_ID"
   printf 'AUTH_OIDC_CLIENT_SECRET=%s\n' "$AUTH_OIDC_CLIENT_SECRET"

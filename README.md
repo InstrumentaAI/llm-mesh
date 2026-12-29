@@ -43,10 +43,36 @@ The supported local environment uses Docker for PostgreSQL and Redis, and Miniku
 and control plane. An OIDC provider, such as a local Keycloak instance, remains an external
 dependency.
 
+The local scripts run natively on macOS and Linux. Windows is supported through WSL2 with Ubuntu;
+native PowerShell and Command Prompt are not supported. See the
+[Windows WSL2 setup guide](./docs/windows-wsl-setup.md) for the complete installation and startup
+flow.
+
 ### Prerequisites
 
 Install Docker, Minikube, Helm, `kubectl`, `curl`, and SQLx CLI `0.8.6`. Docker must be
-running.
+running. The [local prerequisites guide](./docs/local-prerequisites.md) covers installation and a
+local Keycloak configuration.
+
+On Windows, install these packages before continuing:
+
+1. WSL2 with Ubuntu from an elevated PowerShell terminal:
+
+   ```powershell
+   wsl --install -d Ubuntu
+   ```
+
+2. [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
+   with the WSL2 backend and Ubuntu integration enabled.
+3. The base Linux packages inside Ubuntu:
+
+   ```sh
+   sudo apt update
+   sudo apt install -y build-essential ca-certificates curl git libssl-dev pkg-config
+   ```
+
+Install Minikube, Helm, `kubectl`, Rust, and SQLx inside WSL rather than in PowerShell. The
+[Windows guide](./docs/windows-wsl-setup.md) contains the exact commands.
 
 ```sh
 cargo install sqlx-cli \
@@ -61,6 +87,7 @@ cargo install sqlx-cli \
 Create a repository-root `.env` file. It is ignored by Git.
 
 ```sh
+AUTH_URL='http://localhost:3000'
 AUTH_OIDC_ISSUER='<oidc-issuer-reachable-from-the-browser-and-minikube>'
 AUTH_OIDC_CLIENT_ID='llm-mesh-control-plane'
 AUTH_OIDC_CLIENT_SECRET='<oidc-client-secret>'
@@ -78,9 +105,11 @@ Raw provider credentials remain deployment inputs because the control plane stor
 environment-variable reference. If a credential is added to `.env` after startup, rerun
 `./gateway-up` to update the gateway runtime Secret.
 
-Register the control-plane callback URL with the OIDC provider. For the default Minikube setup it
-is `http://<minikube-ip>:30081/api/auth/callback/oidc`. The OIDC issuer must be reachable from both
-the browser and the Minikube pod.
+`AUTH_URL` is the browser-facing control-plane URL used to build the OIDC callback. For local
+testing, keep it at `http://localhost:3000` and register this exact callback URL with Keycloak:
+`http://localhost:3000/api/auth/callback/oidc`. The `AUTH_OIDC_ISSUER` is a separate URL: it must
+be reachable from the Minikube pod, so a Docker-hosted Keycloak commonly uses
+`http://host.minikube.internal:8180/realms/llm-mesh`.
 
 Build and start the complete environment:
 
@@ -88,13 +117,15 @@ Build and start the complete environment:
 ./gateway-up
 ```
 
-Open the control plane:
+Expose the control plane on the same stable URL used by `AUTH_URL`:
 
 ```sh
-minikube service llm-mesh-control-plane \
-  --profile llm-mesh \
-  --namespace llm-mesh
+kubectl --context llm-mesh \
+  --namespace llm-mesh \
+  port-forward service/llm-mesh-control-plane 3000:80
 ```
+
+Open `http://localhost:3000` in the browser. Do not use `0.0.0.0` as an OIDC callback hostname.
 
 Sign in and use the control plane to create:
 
@@ -151,6 +182,8 @@ Pass `--volumes` to remove PostgreSQL data, or `--delete-cluster` to delete the 
 - [Architecture](./docs/architecture.md)
 - [API reference](./docs/api-reference.md)
 - [Deployment guide](./docs/deployment.md)
+- [Local prerequisites and Keycloak](./docs/local-prerequisites.md)
+- [Windows WSL2 setup](./docs/windows-wsl-setup.md)
 - [Documentation versioning](./docs/documentation-versioning.md)
 - [RFC index](./docs/rfc/README.md)
 
